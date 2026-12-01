@@ -59,9 +59,12 @@ export default function App() {
   const ticker = tickerLaunches(safeLaunches);
   const globeLaunches = useMemo(() => {
     const pool = upcoming.length ? upcoming : safeLaunches.slice(0, 6);
+    const next = pool.slice(0, 5);
     const selected = safeLaunches.find((launch) => launch.id === selectedId);
-    const next = pool.slice(0, 6);
-    if (selected && !next.some((launch) => launch.id === selected.id)) next.unshift(selected);
+    const starship = pool.find((launch) => launch.vehicle.family === "starship");
+    for (const launch of [starship, selected]) {
+      if (launch && !next.some((item) => item.id === launch.id)) next.unshift(launch);
+    }
     return next.slice(0, 6);
   }, [safeLaunches, selectedId, upcoming]);
   const activeId = selectedId ?? globeLaunches[0]?.id ?? null;
