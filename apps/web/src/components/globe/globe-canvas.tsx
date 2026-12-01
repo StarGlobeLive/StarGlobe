@@ -1,6 +1,6 @@
 "use client";
 
-import { approximateTrajectory, vehicleHue, type LaunchSummary } from "@starglobe/data";
+import { approximateTrajectory, vehicleHue, type LaunchSummary, type TrackPoint } from "@starglobe/data";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import * as THREE from "three";
@@ -202,26 +202,24 @@ function Atmosphere() {
   );
 }
 
-function Trail({ launch, active }: { launch: LaunchSummary; active: boolean }) {
+function Trail({ points, color }: { points: TrackPoint[]; color: string }) {
   const geometry = useMemo(() => {
-    const track = approximateTrajectory(launch);
-    const positions = new Float32Array(track.points.length * 3);
-    const fades = new Float32Array(track.points.length);
-    track.points.forEach((point, index) => {
+    const positions = new Float32Array(points.length * 3);
+    const fades = new Float32Array(points.length);
+    points.forEach((point, index) => {
       const radius = 1 + (point.altKm / 6371) * ALT_EXAG;
       const vec = latLonToVec3(point.lat, point.lon, radius);
       positions[index * 3] = vec.x;
       positions[index * 3 + 1] = vec.y;
       positions[index * 3 + 2] = vec.z;
-      fades[index] = index / Math.max(1, track.points.length - 1);
+      fades[index] = index / Math.max(1, points.length - 1);
     });
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     geo.setAttribute("aFade", new THREE.BufferAttribute(fades, 1));
     return geo;
-  }, [launch]);
+  }, [points]);
   const material = useMemo(() => {
-    const color = vehicleHue(launch.vehicle.family) === "red" ? "#ff3355" : "#7ef0ff";
     return new THREE.ShaderMaterial({
       uniforms: {
         uColor: { value: new THREE.Color(color) },
@@ -235,7 +233,7 @@ function Trail({ launch, active }: { launch: LaunchSummary; active: boolean }) {
       blending: THREE.AdditiveBlending,
       toneMapped: false,
     });
-  }, [launch.vehicle.family]);
+  }, [color]);
   const line = useMemo(() => new THREE.Line(geometry, material), [geometry, material]);
   const head = useRef<THREE.Mesh>(null);
   useFrame(({ clock }) => {
@@ -249,7 +247,7 @@ function Trail({ launch, active }: { launch: LaunchSummary; active: boolean }) {
     const position = geometry.getAttribute("position") as THREE.BufferAttribute;
     if (head.current) {
       head.current.position.set(position.getX(index), position.getY(index), position.getZ(index));
-      head.current.visible = active;
+      head.current.visible = true;
     }
   });
   return (
@@ -257,10 +255,16 @@ function Trail({ launch, active }: { launch: LaunchSummary; active: boolean }) {
       <primitive object={line} />
       <mesh ref={head}>
         <sphereGeometry args={[0.012, 12, 12]} />
-        <meshBasicMaterial color={vehicleHue(launch.vehicle.family) === "red" ? "#ff6677" : "#ffffff"} toneMapped={false} />
+        <meshBasicMaterial color={color} toneMapped={false} />
       </mesh>
     </group>
   );
+}
+
+function LaunchTrail({ launch }: { launch: LaunchSummary }) {
+  const points = useMemo(() => approximateTrajectory(launch).points, [launch]);
+  const color = vehicleHue(launch.vehicle.family) === "red" ? "#ff3355" : "#7ef0ff";
+  return <Trail points={points} color={color} />;
 }
 
 function Markers({
@@ -394,6 +398,7 @@ export function GlobeCanvas({
   selected,
   focus,
   trackLaunch,
+  trackPoints = null,
   onSelect,
 }: {
   sites: SiteModel[];
@@ -401,6 +406,7 @@ export function GlobeCanvas({
   selected: string | null;
   focus: [number, number, number] | null;
   trackLaunch: LaunchSummary | null;
+  trackPoints?: TrackPoint[] | null;
   onSelect: (id: string) => void;
 }) {
   const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -422,14 +428,22 @@ export function GlobeCanvas({
       <Earth highlight={highlight} stateMix={stateMix} onMiss={() => onSelect("")} />
       <Atmosphere />
       <Markers sites={sites} tones={tones} selected={selected} onSelect={onSelect} />
-      {trackLaunch ? <Trail launch={trackLaunch} active /> : null}
+      {trackPoints?.length ? <Trail points={trackPoints} color="#ff3355" /> : trackLaunch ? <LaunchTrail launch={trackLaunch} /> : null}
       <Rig focus={focus} sites={sites} tones={tones} reduce={reduce} stateMix={stateMix} />
-      <HighlightBridge texture={highlight} launch={trackLaunch} />
+      <HighlightBridge texture={highlight} launch={trackLaunch} points={trackPoints ?? null} />
     </Canvas>
   );
 }
 
-function HighlightBridge({ texture, launch }: { texture: THREE.Texture; launch: LaunchSummary | null }) {
+function HighlightBridge({
+  texture,
+  launch,
+  points,
+}: {
+  texture: THREE.Texture;
+  launch: LaunchSummary | null;
+  points: TrackPoint[] | null;
+}) {
   useEffect(() => {
     let alive = true;
     const canvas = texture.image as HTMLCanvasElement;
@@ -438,15 +452,16 @@ function HighlightBridge({ texture, launch }: { texture: THREE.Texture; launch: 
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (!launch) {
+    const sampled = points?.length ? points : launch ? approximateTrajectory(launch).points : [];
+    if (!sampled.length) {
       texture.needsUpdate = true;
       return;
     }
     void import("@starglobe/data/overflight").then(({ countriesAlong, COUNTRIES }) => {
       if (!alive) return;
-      const track = approximateTrajectory(launch);
+      const track = { points: sampled };
       const hits = new Set(countriesAlong(track.points).map((country) => `${country.iso}:${country.name}`));
-      const color = vehicleHue(launch.vehicle.family) === "red" ? "rgba(255,51,72,0.95)" : "rgba(126,240,255,0.9)";
+      const color = points?.length || (launch && vehicleHue(launch.vehicle.family) === "red") ? "rgba(255,51,72,0.95)" : "rgba(126,240,255,0.9)";
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.fillStyle = color;
       for (const country of COUNTRIES) {
@@ -468,6 +483,6 @@ function HighlightBridge({ texture, launch }: { texture: THREE.Texture; launch: 
     return () => {
       alive = false;
     };
-  }, [launch, texture]);
+  }, [launch, points, texture]);
   return null;
 }

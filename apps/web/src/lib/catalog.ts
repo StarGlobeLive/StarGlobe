@@ -1,6 +1,6 @@
 import "server-only";
 import { cacheLife } from "next/cache";
-import { loadCatalog, loadLaunchDetail, loadMissionMedia } from "@starglobe/data/server";
+import { loadCatalog, loadLaunchDetail, loadMissionMedia, loadStarshipRegistry } from "@starglobe/data/server";
 
 export async function getCatalog() {
   "use cache";

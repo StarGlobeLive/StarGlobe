@@ -30,6 +30,20 @@ pnpm --filter @starglobe/web build
 pnpm --filter @starglobe/web start
 ```
 
+## Starship flight registry
+
+`/starship/registry` lists every flown integrated Starship flight in Launch Library 2 (Flight 1 through the latest, currently Flight 15). Hopper prototypes are excluded. The scoreboard counts successes, partials, and failures from those records. Selecting a flight highlights Starbase on the globe, draws a red approximate track, lists orbit numbers only when the record states them, and names overflown countries.
+
+## iPhone app
+
+```bash
+pnpm --filter @starglobe/mobile exec expo install react-dom react-native-web @expo/metro-runtime
+pnpm --filter @starglobe/mobile web
+pnpm --filter @starglobe/mobile export:web
+```
+
+The Expo app reads the shared data package. Set `EXPO_PUBLIC_API_BASE` to the deployed site (no trailing slash) to use the cached API. Without it, the ticker, launch list, and registry use the snapshots shipped in the package. Open it in Expo Go with `pnpm --filter @starglobe/mobile start`.
+
 ## Deploy
 
 Vercel, free tier: import the repo, set the root to `apps/web`, and leave the install command as `pnpm install` from the repository root (Vercel detects the pnpm workspace). Add `NEXT_PUBLIC_SITE_URL` and, if you have one, `DVIDS_API_KEY`. No paid APIs are required.

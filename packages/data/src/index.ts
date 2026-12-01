@@ -20,3 +20,4 @@ export {
   dvidsBlocked,
 } from "./media";
 export type { MissionMedia, MissionMediaItem, PressLink, MediaOrigin } from "./media";
+export type { StarshipFlightRecord, StarshipRegistry, RecoveryKind } from "./starship-registry";

@@ -7,12 +7,14 @@
     ".": "./src/index.ts",
     "./server": "./src/server.ts",
     "./overflight": "./src/overflight.ts",
-    "./fallback": "./src/fallback.ts"
+    "./fallback": "./src/fallback.ts",
+    "./registry": "./src/registry.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/**/*.test.ts",
-    "snapshot": "tsx scripts/build-snapshot.ts"
+    "snapshot": "tsx scripts/build-snapshot.ts",
+    "registry": "tsx scripts/build-registry.ts"
   },
   "dependencies": {
     "server-only": "^0.0.1"

@@ -8,6 +8,7 @@ const NAV = [
   ["/", "Globe"],
   ["/launches", "Launches"],
   ["/starship", "Starship"],
+  ["/starship/registry", "Registry"],
   ["/vehicles", "Vehicles"],
   ["/news", "News"],
   ["/media", "Media"],
@@ -30,7 +31,7 @@ export function Header() {
         </Link>
         <nav className="flex flex-1 gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {NAV.map(([href, label]) => {
-            const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+            const active = href === "/" ? pathname === "/" : href === "/starship" ? pathname === "/starship" : pathname.startsWith(href);
             return (
               <Link
                 key={href}

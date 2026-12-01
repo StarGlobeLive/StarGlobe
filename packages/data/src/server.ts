@@ -13,6 +13,7 @@ import {
 } from "./normalize";
 import { approximateTrajectory } from "./trajectory";
 export { loadMissionMedia } from "./media-server";
+export { loadStarshipRegistry } from "./starship-server";
 import type { Catalog, LaunchDetail, LaunchSummary } from "./types";
 import snapshotJson from "../snapshot/catalog.json";
 

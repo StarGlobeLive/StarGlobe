@@ -13,7 +13,7 @@ const FAMILIES: { id: "all" | VehicleFamily; label: string }[] = [
   { id: "falcon-1", label: "Falcon 1" },
 ];
 
-export function LaunchBrowser({ launches }: { launches: LaunchSummary[] }) {
+export function LaunchBrowser({ launches, now }: { launches: LaunchSummary[]; now: number }) {
   const [mode, setMode] = useState<"upcoming" | "past" | "all">("upcoming");
   const [family, setFamily] = useState<(typeof FAMILIES)[number]["id"]>("all");
   const [query, setQuery] = useState("");
@@ -22,7 +22,7 @@ export function LaunchBrowser({ launches }: { launches: LaunchSummary[] }) {
     const needle = query.trim().toLowerCase();
     return launches
       .filter((launch) => {
-        if (mode === "upcoming" && !isUpcoming(launch)) return false;
+        if (mode === "upcoming" && !isUpcoming(launch, now)) return false;
         if (mode === "past" && !isFinished(launch)) return false;
         if (family !== "all" && launch.vehicle.family !== family) return false;
         if (!needle) return true;
