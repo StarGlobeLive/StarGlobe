@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #03060c;
+  --color-cyan: #7ef0ff;
+  --color-flare: #ff3348;
+  --color-mist: #93b0c4;
+  --font-sans: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex), ui-monospace, monospace;
+}
+
+html {
+  background: var(--color-ink);
+}
+
+body {
+  background:
+    radial-gradient(1200px 700px at 80% -10%, rgba(62, 180, 220, 0.08), transparent 55%),
+    var(--color-ink);
+  color: #e9f6ff;
+  font-family: var(--font-sans);
+}
+
+::selection {
+  background: rgba(126, 240, 255, 0.28);
+  color: white;
+}
+
+a {
+  text-underline-offset: 3px;
+}
+
+.ticker-track {
+  animation: ticker 70s linear infinite;
+}
+
+.ticker-track:hover {
+  animation-play-state: paused;
+}
+
+@keyframes ticker {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticker-track {
+    animation: none;
+  }
+}
+
+.hud-grid {
+  background-image:
+    linear-gradient(rgba(126, 240, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(126, 240, 255, 0.04) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}

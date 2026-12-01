@@ -1,0 +1,15 @@
+node_modules
+.pnpm-store
+.next
+.turbo
+.cache
+dist
+.expo
+apps/web/.cache
+*.log
+.DS_Store
+.env
+.env.local
+apps/mobile/.expo
+apps/mobile/ios
+apps/mobile/android
