@@ -41,7 +41,13 @@ pnpm --filter @starglobe/mobile web
 pnpm --filter @starglobe/mobile export:web
 ```
 
-The Expo app reads the shared data package. Set `EXPO_PUBLIC_API_BASE` to the deployed site (no trailing slash) to use the cached API. Without it, the ticker, launch list, and registry use the snapshots shipped in the package. Open it in Expo Go with `pnpm --filter @starglobe/mobile start`.
+The Expo app reads the shared data package. It defaults to `https://star-globe.vercel.app` and falls back to the snapshots in the package if that feed is down. Override it with `EXPO_PUBLIC_API_BASE` (no trailing slash).
+
+The home screen is a holographic globe (Starship in red, Falcon in cyan) rendered with Expo GL and React Three Fiber. If WebGL is unavailable, the screen shows a flat pad map instead. Alerts schedules local T-1 hour and T-10 minute reminders, including a switch for every upcoming Starship. There is no push server. Store steps are in [APP-STORE.md](APP-STORE.md).
+
+Open it in Expo Go with `pnpm --filter @starglobe/mobile start`.
+
+The website is an installable PWA. Production registers `public/sw.js`, which keeps an offline shell after the first visit.
 
 ## Deploy
 

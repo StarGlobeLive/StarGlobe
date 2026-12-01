@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, Outfit } from "next/font/google";
+import { PwaRegister } from "@/components/pwa-register";
 import "./globals.css";
 
 const outfit = Outfit({ subsets: ["latin"], variable: "--font-outfit" });
@@ -27,6 +28,14 @@ export const metadata: Metadata = {
     title: "StarGlobe",
     description: "The live orbital map for every SpaceX launch.",
   },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "StarGlobe",
+  },
+  icons: {
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
 };
 
 export const viewport: Viewport = {
@@ -38,7 +47,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${outfit.variable} ${plex.variable} h-full`}>
-      <body className="min-h-full bg-ink text-white antialiased">{children}</body>
+      <body className="min-h-full bg-ink text-white antialiased">
+        <PwaRegister />
+        {children}
+      </body>
     </html>
   );
 }

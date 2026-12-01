@@ -21,7 +21,6 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     openGraph: {
       title: launch.name,
       description,
-      images: [`/launches/${launch.slug}/opengraph-image`],
     },
   };
 }

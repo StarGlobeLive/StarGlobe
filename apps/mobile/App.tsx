@@ -1,22 +1,31 @@
-import { formatWhen, missionShortName, tickerLaunches, vehicleHue, type LaunchSummary, type StarshipFlightRecord } from "@starglobe/data";
+import { formatWhen, isUpcoming, missionShortName, tickerLaunches, vehicleHue, type LaunchSummary, type StarshipFlightRecord } from "@starglobe/data";
 import { fallbackUpcoming } from "@starglobe/data/fallback";
 import { starshipRegistrySnapshot } from "@starglobe/data/registry";
+import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { AlertsPanel } from "./src/alerts-panel";
+import { GlobeView } from "./src/globe/globe-view";
+import { loadPrefs, reconcileReminders } from "./src/reminders";
 
-type Tab = "launches" | "registry";
+type Tab = "launches" | "registry" | "alerts";
 
-const API = process.env.EXPO_PUBLIC_API_BASE;
+const API = (process.env.EXPO_PUBLIC_API_BASE ?? "https://star-globe.vercel.app").replace(/\/$/, "");
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("launches");
   const [launches, setLaunches] = useState<LaunchSummary[]>(fallbackUpcoming);
   const [flights, setFlights] = useState<StarshipFlightRecord[]>(starshipRegistrySnapshot.flights);
-  const [note, setNote] = useState(API ? "Loading live feed" : "Shared Launch Library snapshot");
+  const [note, setNote] = useState("Loading the launch feed");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const { height } = useWindowDimensions();
 
   useEffect(() => {
-    if (!API) return;
+    SplashScreen.hideAsync().catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     Promise.all([
       fetch(`${API}/api/catalog`).then((response) => response.json()),
@@ -24,8 +33,8 @@ export default function App() {
     ])
       .then(([catalog, registry]) => {
         if (cancelled) return;
-        if (Array.isArray(catalog.launches)) setLaunches(catalog.launches);
-        if (Array.isArray(registry.flights)) setFlights(registry.flights);
+        if (Array.isArray(catalog.launches) && catalog.launches.length) setLaunches(catalog.launches);
+        if (Array.isArray(registry.flights) && registry.flights.length) setFlights(registry.flights);
         setNote(catalog.source === "live" ? "Live Launch Library feed" : "Cached Launch Library feed");
       })
       .catch(() => {
@@ -36,13 +45,35 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    loadPrefs()
+      .then((prefs) => reconcileReminders(prefs, launches))
+      .catch(() => undefined);
+  }, [launches]);
+
   const safeLaunches = Array.isArray(launches) ? launches : [];
+  const upcoming = useMemo(
+    () => safeLaunches.filter((launch) => isUpcoming(launch)).slice().sort((a, b) => Date.parse(a.net) - Date.parse(b.net)),
+    [safeLaunches],
+  );
   const ticker = tickerLaunches(safeLaunches);
+  const globeLaunches = useMemo(() => {
+    const pool = upcoming.length ? upcoming : safeLaunches.slice(0, 6);
+    const selected = safeLaunches.find((launch) => launch.id === selectedId);
+    const next = pool.slice(0, 6);
+    if (selected && !next.some((launch) => launch.id === selected.id)) next.unshift(selected);
+    return next.slice(0, 6);
+  }, [safeLaunches, selectedId, upcoming]);
+  const activeId = selectedId ?? globeLaunches[0]?.id ?? null;
+  const globeHeight = Math.max(230, Math.min(340, Math.round(height * 0.36)));
+
   return (
     <View style={styles.root}>
       <StatusBar style="light" />
       <Text style={styles.kicker}>STARGLOBE</Text>
+      <Text style={styles.disclaimer}>Unofficial fan project, not affiliated with SpaceX</Text>
       <Text style={styles.note}>{note}</Text>
+      {tab === "launches" ? <GlobeView launches={globeLaunches} selectedId={activeId} height={globeHeight} /> : null}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.ticker}>
         {(ticker.length ? ticker : safeLaunches.slice(0, 6)).map((launch) => (
           <Text key={launch.id} style={[styles.tick, vehicleHue(launch.vehicle.family) === "red" && styles.red]}>
@@ -51,55 +82,70 @@ export default function App() {
         ))}
       </ScrollView>
       <View style={styles.tabs}>
-        <Pressable onPress={() => setTab("launches")} style={[styles.tab, tab === "launches" && styles.tabOn]}>
-          <Text style={styles.tabText}>Launches</Text>
-        </Pressable>
-        <Pressable onPress={() => setTab("registry")} style={[styles.tab, tab === "registry" && styles.tabOn]}>
-          <Text style={styles.tabText}>Registry</Text>
-        </Pressable>
+        <TabButton label="Launches" on={tab === "launches"} onPress={() => setTab("launches")} />
+        <TabButton label="Registry" on={tab === "registry"} onPress={() => setTab("registry")} />
+        <TabButton label="Alerts" on={tab === "alerts"} onPress={() => setTab("alerts")} />
       </View>
-      <ScrollView contentContainerStyle={styles.list}>
-        {tab === "launches"
-          ? safeLaunches.slice(0, 40).map((launch) => (
-              <View key={launch.id} style={styles.card}>
-                <Text style={[styles.title, vehicleHue(launch.vehicle.family) === "red" && styles.red]}>{missionShortName(launch.name)}</Text>
-                <Text style={styles.meta}>
-                  {formatWhen(launch)} · {launch.pad.name} · {launch.status.abbrev}
-                </Text>
-              </View>
-            ))
-          : flights.map((flight) => (
-              <View key={flight.id} style={styles.card}>
-                <Text style={[styles.title, styles.red]}>Flight {flight.flightNumber}</Text>
-                <Text style={styles.meta}>
-                  {formatWhen(flight)} · {flight.padName}
-                </Text>
-                <Text style={styles.meta}>
-                  {flight.boosterSerial ?? "Booster n/a"} · {flight.shipSerial ?? "Ship n/a"} · {flight.status.abbrev}
-                </Text>
-                <Text style={styles.meta}>
-                  Booster {flight.boosterRecovery.kind} · Ship {flight.shipReentry.kind} · approximate track
-                </Text>
-              </View>
-            ))}
-      </ScrollView>
+      {tab === "alerts" ? (
+        <AlertsPanel launches={safeLaunches} />
+      ) : (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.list}>
+          {tab === "launches"
+            ? (upcoming.length ? upcoming : safeLaunches).slice(0, 40).map((launch) => {
+                const on = launch.id === activeId;
+                return (
+                  <Pressable key={launch.id} onPress={() => setSelectedId(launch.id)} style={[styles.card, on && styles.cardOn]}>
+                    <Text style={[styles.title, vehicleHue(launch.vehicle.family) === "red" && styles.red]}>{missionShortName(launch.name)}</Text>
+                    <Text style={styles.meta}>
+                      {formatWhen(launch)} · {launch.pad.name} · {launch.status.abbrev}
+                    </Text>
+                  </Pressable>
+                );
+              })
+            : flights.map((flight) => (
+                <View key={flight.id} style={styles.card}>
+                  <Text style={[styles.title, styles.red]}>Flight {flight.flightNumber}</Text>
+                  <Text style={styles.meta}>
+                    {formatWhen(flight)} · {flight.padName}
+                  </Text>
+                  <Text style={styles.meta}>
+                    {flight.boosterSerial ?? "Booster n/a"} · {flight.shipSerial ?? "Ship n/a"} · {flight.status.abbrev}
+                  </Text>
+                  <Text style={styles.meta}>
+                    Booster {flight.boosterRecovery.kind} · Ship {flight.shipReentry.kind} · approximate track
+                  </Text>
+                </View>
+              ))}
+        </ScrollView>
+      )}
     </View>
   );
 }
 
+function TabButton({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} style={[styles.tab, on && styles.tabOn]}>
+      <Text style={styles.tabText}>{label}</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#03060c", paddingTop: 54, paddingHorizontal: 16 },
+  root: { flex: 1, backgroundColor: "#03060c", paddingTop: 54, paddingHorizontal: 16, overflow: "hidden" },
   kicker: { color: "#7ef0ff", letterSpacing: 3, fontSize: 12 },
-  note: { color: "#93b0c4", marginTop: 6, marginBottom: 10 },
-  ticker: { minHeight: 28, maxHeight: 44, marginBottom: 12 },
-  tick: { color: "#7ef0ff", marginRight: 18, fontSize: 15, lineHeight: 22 },
+  note: { color: "#93b0c4", marginTop: 4, marginBottom: 8 },
+  ticker: { minHeight: 28, maxHeight: 36, marginTop: 8, marginBottom: 8 },
+  tick: { color: "#7ef0ff", marginRight: 18, fontSize: 14, lineHeight: 22 },
   red: { color: "#ff3355" },
-  tabs: { flexDirection: "row", gap: 8, marginBottom: 12 },
+  tabs: { flexDirection: "row", gap: 8, marginBottom: 10 },
   tab: { borderRadius: 999, borderWidth: 1, borderColor: "#245", paddingHorizontal: 14, paddingVertical: 6 },
   tabOn: { backgroundColor: "#123", borderColor: "#7ef0ff" },
   tabText: { color: "#e9f6ff" },
-  list: { paddingBottom: 40, gap: 8 },
+  scroll: { flex: 1, minHeight: 0 },
+  list: { paddingBottom: 16 },
   card: { borderWidth: 1, borderColor: "#1c3344", borderRadius: 16, padding: 12, marginBottom: 8 },
-  title: { color: "white", fontSize: 18 },
+  cardOn: { borderColor: "#7ef0ff" },
+  title: { color: "white", fontSize: 17 },
   meta: { color: "#93b0c4", marginTop: 4 },
+  disclaimer: { color: "#6e8796", fontSize: 12, marginTop: 4, marginBottom: 2 },
 });
