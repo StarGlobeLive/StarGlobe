@@ -1,6 +1,5 @@
-import { loadStarshipRegistry } from "@starglobe/data/server";
+import { getStarshipRegistry } from "@/lib/catalog";
 
 export async function GET() {
-  const registry = await loadStarshipRegistry();
-  return Response.json(registry);
+  return Response.json(await getStarshipRegistry());
 }

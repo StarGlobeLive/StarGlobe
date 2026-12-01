@@ -1,6 +1,3 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import "server-only";
 import {
   collectCandidateUrls,
@@ -22,41 +19,18 @@ import {
 import type { LaunchDetail } from "./types";
 
 const UA = "StarGlobe/0.1 (unofficial fan project; 15-minute media cache)";
-const TTL_MS = 15 * 60 * 1000;
-const cacheDir = path.join(process.env.STARGLOBE_CACHE_DIR || path.join(os.tmpdir(), "starglobe"), "media");
 
 async function getJson(url: string): Promise<unknown> {
   const response = await fetch(url, {
     headers: { accept: "application/json", "user-agent": UA },
-    signal: AbortSignal.timeout(20_000),
-    cache: "no-store",
-  } as RequestInit);
+    signal: AbortSignal.timeout(12_000),
+  });
   if (!response.ok) throw new Error(`Upstream ${response.status} for ${url}`);
   return response.json();
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
-}
-
-function cachePath(id: string): string {
-  return path.join(cacheDir, `${id.replace(/[^a-z0-9-]/gi, "_")}.json`);
-}
-
-function readCache(id: string): MissionMedia | null {
-  try {
-    const file = cachePath(id);
-    const stat = fs.statSync(file);
-    if (Date.now() - stat.mtimeMs > TTL_MS) return null;
-    return JSON.parse(fs.readFileSync(file, "utf8")) as MissionMedia;
-  } catch {
-    return null;
-  }
-}
-
-function writeCache(id: string, media: MissionMedia) {
-  fs.mkdirSync(cacheDir, { recursive: true });
-  fs.writeFileSync(cachePath(id), JSON.stringify(media));
 }
 
 function nasaItems(payload: unknown, tokens: string[]): MissionMediaItem[] {
@@ -171,9 +145,6 @@ async function searchNasa(query: string, year: number | null): Promise<unknown> 
 }
 
 export async function loadMissionMedia(launch: LaunchDetail): Promise<MissionMedia> {
-  const cached = readCache(launch.id);
-  if (cached && cached.flickrEnabled === spacexFlickrEnabled()) return cached;
-
   const tokens = missionTokens(launch.name, launch.missionName);
   const year = Number(launch.net.slice(0, 4));
   const flickrEnabled = spacexFlickrEnabled();
@@ -235,10 +206,5 @@ export async function loadMissionMedia(launch: LaunchDetail): Promise<MissionMed
     dvids,
     esa,
   };
-  try {
-    writeCache(launch.id, media);
-  } catch {
-    /* best-effort */
-  }
   return media;
 }

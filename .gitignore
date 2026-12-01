@@ -14,3 +14,6 @@ apps/mobile/.expo
 apps/mobile/ios
 apps/mobile/android
 apps/mobile/dist
+.vercel
+.open-next
+.dev.vars

@@ -1,13 +1,14 @@
-import { loadCatalog } from "@starglobe/data/server";
+import { getCatalog } from "@/lib/catalog";
 
 export async function GET(request: Request) {
-  const catalog = await loadCatalog();
+  const catalog = await getCatalog();
   const scope = new URL(request.url).searchParams.get("scope");
   if (scope === "upcoming") {
+    const cutoff = Date.now() - 86_400_000;
     return Response.json({
       fetchedAt: catalog.fetchedAt,
       source: catalog.source,
-      launches: catalog.launches.filter((launch) => Date.parse(launch.net) > Date.now() - 86400000).slice(0, 80),
+      launches: catalog.launches.filter((launch) => Date.parse(launch.net) > cutoff).slice(0, 80),
     });
   }
   return Response.json(catalog);

@@ -20,9 +20,8 @@ Optional environment variables, in `apps/web/.env.local`:
 | `NEXT_PUBLIC_SITE_URL` | Absolute URL used in the sitemap, share cards, and embed snippet. |
 | `DVIDS_API_KEY` | DVIDS search key. When it is unset, military-mission pages skip DVIDS and say so. |
 | `SPACEX_FLICKR_ENABLED` | `true` by default. Set to `false` to hide SpaceX Flickr links and embeds. |
-| `STARGLOBE_CACHE_DIR` | Where the 15-minute catalog and media caches are written. Defaults to a temp directory. |
 
-Data comes from the free Launch Library 2 and Spaceflight News APIs. Responses are cached for about 15 minutes so anonymous rate limits survive a crowd. If a live fetch fails, the app serves the snapshot in `packages/data/snapshot`.
+Data comes from the free Launch Library 2 and Spaceflight News APIs. Next.js caches those responses for 15 minutes. A Launch Library 429, or any failed refresh, serves the snapshot in `packages/data/snapshot`. Nothing is stored on local disk.
 
 ```bash
 pnpm test
@@ -46,9 +45,7 @@ The Expo app reads the shared data package. Set `EXPO_PUBLIC_API_BASE` to the de
 
 ## Deploy
 
-Vercel, free tier: import the repo, set the root to `apps/web`, and leave the install command as `pnpm install` from the repository root (Vercel detects the pnpm workspace). Add `NEXT_PUBLIC_SITE_URL` and, if you have one, `DVIDS_API_KEY`. No paid APIs are required.
-
-Cloudflare: the app is a Next.js server, so use the OpenNext Cloudflare adapter or deploy the same project to Vercel's free tier. The caching layer is ordinary server `fetch` plus a short-lived file cache; it does not need a database.
+Public hosting steps, including why this Origin repo cannot be imported by Vercel directly, are in [DEPLOY.md](DEPLOY.md).
 
 ## Media and credits
 

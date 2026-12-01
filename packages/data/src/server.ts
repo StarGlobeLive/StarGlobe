@@ -1,6 +1,3 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import "server-only";
 import { countriesAlong } from "./overflight";
 import {
@@ -9,32 +6,34 @@ import {
   normalizeArticle,
   normalizeDetail,
   normalizeLaunch,
-  normalizeLauncher,
 } from "./normalize";
 import { approximateTrajectory } from "./trajectory";
-export { loadMissionMedia } from "./media-server";
-export { loadStarshipRegistry } from "./starship-server";
+import { isRateLimit, mergeById, RateLimitError } from "./upstream";
 import type { Catalog, LaunchDetail, LaunchSummary } from "./types";
 import snapshotJson from "../snapshot/catalog.json";
+
+export { loadMissionMedia } from "./media-server";
+export { loadStarshipRegistry } from "./starship-server";
 
 const LL2 = "https://ll.thespacedevs.com/2.2.0";
 const LL23 = "https://ll.thespacedevs.com/2.3.0";
 const NEWS = "https://api.spaceflightnewsapi.net/v4/articles/";
-const TTL_MS = 15 * 60 * 1000;
 const UA = "StarGlobe/0.1 (unofficial fan project; 15-minute cache)";
 
 const snapshot = snapshotJson as Catalog;
-const cacheFile = path.join(process.env.STARGLOBE_CACHE_DIR || path.join(os.tmpdir(), "starglobe"), "catalog.json");
 
-let memory: { at: number; catalog: Catalog } | null = null;
-let pending: Promise<Catalog> | null = null;
+/**
+ * One in-flight catalog build per instance. The 15-minute shared cache is
+ * Next.js `use cache` around this function, not the local disk.
+ */
+let inflight: Promise<Catalog> | null = null;
 
 async function getJson(url: string): Promise<{ results?: unknown[]; next?: string | null } & Record<string, unknown>> {
   const response = await fetch(url, {
     headers: { accept: "application/json", "user-agent": UA },
-    signal: AbortSignal.timeout(25_000),
-    cache: "no-store",
-  } as RequestInit);
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (response.status === 429) throw new RateLimitError(url);
   if (!response.ok) throw new Error(`Upstream ${response.status} for ${url}`);
   return (await response.json()) as { results?: unknown[]; next?: string | null } & Record<string, unknown>;
 }
@@ -50,85 +49,65 @@ async function paged(url: string, maxPages: number): Promise<unknown[]> {
   return rows;
 }
 
-function readCache(maxAge: number): Catalog | null {
+async function tryRows(url: string, pages: number): Promise<unknown[] | null> {
   try {
-    const stat = fs.statSync(cacheFile);
-    if (Date.now() - stat.mtimeMs > maxAge) return null;
-    const parsed = JSON.parse(fs.readFileSync(cacheFile, "utf8")) as Catalog;
-    if (!parsed.launches?.length) return null;
-    return parsed;
-  } catch {
+    return await paged(url, pages);
+  } catch (error) {
+    if (isRateLimit(error)) {
+      console.warn(`[starglobe] Launch Library rate limit (429). Keeping the committed snapshot. ${url}`);
+      return null;
+    }
+    console.error("[starglobe] upstream fetch failed", error);
     return null;
   }
 }
 
-function writeCache(catalog: Catalog) {
-  fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
-  fs.writeFileSync(cacheFile, JSON.stringify(catalog));
+function articlesOf(rows: unknown[]) {
+  return rows.map(normalizeArticle).filter((article): article is NonNullable<typeof article> => Boolean(article));
 }
 
-async function fetchLive(): Promise<Catalog> {
-  const [upcoming, previous, launchers, spacexNews, starshipNews] = await Promise.all([
-    paged(`${LL2}/launch/upcoming/?lsp__id=121&limit=100&mode=normal`, 4),
-    paged(`${LL2}/launch/previous/?lsp__id=121&limit=100&mode=normal`, 12),
-    paged(`${LL2}/launcher/?limit=100&mode=normal`, 4),
-    paged(`${NEWS}?search=SpaceX&limit=40&ordering=-published_at`, 1),
-    paged(`${NEWS}?search=Starship&limit=40&ordering=-published_at`, 1),
+async function buildCatalog(): Promise<Catalog> {
+  const [upcoming, recent, spacexNews, starshipNews] = await Promise.all([
+    tryRows(`${LL2}/launch/upcoming/?lsp__id=121&limit=100&mode=normal`, 2),
+    tryRows(`${LL2}/launch/previous/?lsp__id=121&limit=100&mode=normal`, 1),
+    tryRows(`${NEWS}?search=SpaceX&limit=40&ordering=-published_at`, 1),
+    tryRows(`${NEWS}?search=Starship&limit=40&ordering=-published_at`, 1),
   ]);
-  const launches = dedupeLaunches(
-    [...upcoming, ...previous]
+
+  const freshLaunches = dedupeLaunches(
+    [...(upcoming ?? []), ...(recent ?? [])]
       .map(normalizeLaunch)
       .filter((launch): launch is LaunchSummary => Boolean(launch))
       .filter((launch) => launch.provider === "SpaceX"),
   );
-  if (launches.length < 50) throw new Error("Launch catalog looked incomplete");
-  const articles = (rows: unknown[]) =>
-    rows.map(normalizeArticle).filter((article): article is NonNullable<typeof article> => Boolean(article));
+  const liveNews = spacexNews ? articlesOf(spacexNews).slice(0, 40) : null;
+  const liveStarshipNews = starshipNews ? articlesOf(starshipNews).slice(0, 40) : null;
+  const refreshed = freshLaunches.length > 0 || liveNews != null || liveStarshipNews != null;
+
+  if (!refreshed) {
+    return { ...snapshot, source: "snapshot" };
+  }
+
+  const launches = dedupeLaunches(mergeById(snapshot.launches, freshLaunches)).sort(
+    (a, b) => Date.parse(b.net) - Date.parse(a.net),
+  );
   return {
     fetchedAt: new Date().toISOString(),
     source: "live",
     launches,
-    launchers: launchers
-      .map(normalizeLauncher)
-      .filter((launcher): launcher is NonNullable<typeof launcher> => Boolean(launcher))
-      .sort((a, b) => b.flights - a.flights),
-    news: articles(spacexNews).slice(0, 40),
-    starshipNews: articles(starshipNews).slice(0, 40),
+    launchers: snapshot.launchers,
+    news: liveNews ?? snapshot.news,
+    starshipNews: liveStarshipNews ?? snapshot.starshipNews,
   };
 }
 
-async function readOrFetch(): Promise<Catalog> {
-  const fresh = readCache(TTL_MS);
-  if (fresh) {
-    memory = { at: Date.now(), catalog: fresh };
-    return fresh;
-  }
-  try {
-    const live = await fetchLive();
-    memory = { at: Date.now(), catalog: live };
-    try {
-      writeCache(live);
-    } catch {
-      /* cache is best-effort */
-    }
-    return live;
-  } catch (error) {
-    console.error("[starglobe] live catalog failed, using snapshot", error);
-    const stale = readCache(Number.POSITIVE_INFINITY);
-    const catalog = stale ?? (snapshot.launches?.length ? snapshot : snapshot);
-    memory = { at: Date.now() - TTL_MS + 60_000, catalog };
-    return catalog;
-  }
-}
-
 export function loadCatalog(): Promise<Catalog> {
-  if (memory && Date.now() - memory.at < TTL_MS) return Promise.resolve(memory.catalog);
-  if (!pending) {
-    pending = readOrFetch().finally(() => {
-      pending = null;
+  if (!inflight) {
+    inflight = buildCatalog().finally(() => {
+      inflight = null;
     });
   }
-  return pending;
+  return inflight;
 }
 
 export async function loadLaunchDetail(slugOrId: string): Promise<LaunchDetail | null> {
@@ -140,7 +119,11 @@ export async function loadLaunchDetail(slugOrId: string): Promise<LaunchDetail |
     const raw = await getJson(`${LL23}/launches/${summary.id}/`);
     detail = normalizeDetail(raw, summary);
   } catch (error) {
-    console.error("[starglobe] launch detail failed", summary.id, error);
+    if (isRateLimit(error)) {
+      console.warn("[starglobe] Launch detail rate limited. Using the catalog summary.");
+    } else {
+      console.error("[starglobe] launch detail failed", summary.id, error);
+    }
     detail = detailFromSummary(summary);
   }
   if (!Number.isFinite(detail.pad.latitude) || !Number.isFinite(detail.pad.longitude)) {
