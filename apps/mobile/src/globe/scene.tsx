@@ -1,4 +1,5 @@
-import { approximateTrajectory, vehicleHue, type LaunchSummary, type TrackPoint } from "@starglobe/data";
+import { approximateTrajectory, clusterSites, shortSiteName, vehicleHue, type LaunchSummary, type TrackPoint } from "@starglobe/data";
+import { publishMobileLabels } from "./labels";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import * as THREE from "three";
@@ -294,18 +295,43 @@ function Markers({ launches }: { launches: LaunchSummary[] }) {
   );
 }
 
+function corridorOf(points: TrackPoint[]) {
+  const early = points.filter((point) => point.tSec <= 25 * 60);
+  return early.length >= 6 ? early : points.slice(0, 48);
+}
+
 function Rig({
   spin,
   focus,
   reduce,
+  launches,
 }: {
   spin: MutableRefObject<Spin>;
   focus: { lat: number; lon: number } | null;
   reduce: boolean;
+  launches: LaunchSummary[];
 }) {
-  const { camera } = useThree();
+  const { camera, size } = useThree();
+  const pads = useMemo(() => {
+    const sites = launches
+      .filter((launch) => Number.isFinite(launch.pad.latitude) && Number.isFinite(launch.pad.longitude))
+      .map((launch) => ({
+        id: String(launch.pad.id),
+        name: launch.pad.locationName || launch.pad.name,
+        latitude: launch.pad.latitude,
+        longitude: launch.pad.longitude,
+        hot: vehicleHue(launch.vehicle.family) === "red",
+      }));
+    const unique = new Map<string, (typeof sites)[number]>();
+    for (const site of sites) {
+      const current = unique.get(site.id);
+      if (!current || site.hot) unique.set(site.id, site);
+    }
+    return clusterSites([...unique.values()]);
+  }, [launches]);
   const focusKey = focus ? `${focus.lat.toFixed(3)},${focus.lon.toFixed(3)}` : "";
   const lastKey = useRef("");
+  const stamp = useRef(0);
   useFrame((_, delta) => {
     const state = spin.current;
     if (focus && focusKey !== lastKey.current) {
@@ -328,6 +354,33 @@ function Rig({
     state.pitch = pitch;
     camera.position.set(dist * Math.sin(pitch) * Math.sin(state.yaw), dist * Math.cos(pitch), dist * Math.sin(pitch) * Math.cos(state.yaw));
     camera.lookAt(0, 0, 0);
+    stamp.current += delta;
+    if (stamp.current < 0.14) return;
+    stamp.current = 0;
+    const close = dist < 2.05;
+    const labels = pads.flatMap((cluster) => {
+      const rows = close && cluster.members.length > 1 ? cluster.members : [{ id: cluster.id, name: cluster.label, latitude: cluster.latitude, longitude: cluster.longitude, hot: cluster.members.some((member) => member.hot) }];
+      return rows.map((member, index) => {
+        const world = latLonToVec(member.latitude, member.longitude, 1.02);
+        const length = Math.hypot(world.x, world.y, world.z) || 1;
+        const vx = camera.position.x - world.x;
+        const vy = camera.position.y - world.y;
+        const vz = camera.position.z - world.z;
+        const vlen = Math.hypot(vx, vy, vz) || 1;
+        const facing = (world.x / length) * (vx / vlen) + (world.y / length) * (vy / vlen) + (world.z / length) * (vz / vlen);
+        const projected = new THREE.Vector3(world.x, world.y, world.z).project(camera);
+        const opacity = facing > 0.12 ? Math.min(1, (facing - 0.12) / 0.28) : 0;
+        return {
+          id: member.id,
+          name: rows.length > 1 ? shortSiteName(member.name) : cluster.label,
+          x: (projected.x * 0.5 + 0.5) * size.width,
+          y: (-projected.y * 0.5 + 0.5) * size.height + (index - (rows.length - 1) / 2) * 22,
+          opacity,
+          hot: member.hot,
+        };
+      });
+    });
+    publishMobileLabels(labels);
   });
   return null;
 }
@@ -353,13 +406,11 @@ export function GlobeScene({
       if (!launch || picked.some((item) => item.id === launch.id) || picked.length >= 5) return;
       picked.push(launch);
     };
-    push(launches.find((launch) => launch.id === selectedId));
-    for (const launch of upcoming) if (launch.vehicle.family === "starship") push(launch);
-    for (const launch of upcoming) push(launch);
+    push(launches.find((launch) => launch.id === selectedId) ?? upcoming[0]);
     return picked.map((launch) => ({
       id: launch.id,
-      color: vehicleHue(launch.vehicle.family) === "red" ? "#ff3355" : "#7ef0ff",
-      points: decimateTrack(approximateTrajectory(launch).points),
+      color: vehicleHue(launch.vehicle.family) === "red" ? "#ff3348" : "#7ef0ff",
+      points: decimateTrack(corridorOf(approximateTrajectory(launch).points)),
     }));
   }, [launches, selectedId]);
   const focus = useMemo(() => {
@@ -377,7 +428,7 @@ export function GlobeScene({
       {tracks.map((track) => (
         <Trail key={track.id} points={track.points} color={track.color} animate={!reduce && track.id === (selectedId ?? tracks[0]?.id)} />
       ))}
-      <Rig spin={spin} focus={focus} reduce={reduce} />
+      <Rig spin={spin} focus={focus} reduce={reduce} launches={launches} />
       <mesh
         onPointerDown={(event) => {
           event.stopPropagation();

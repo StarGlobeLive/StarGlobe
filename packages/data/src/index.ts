@@ -4,6 +4,8 @@ export * from "./math";
 export * from "./trajectory";
 export * from "./visibility";
 export * from "./schedule";
+export { clusterSites, shortSiteName } from "./clusters";
+export type { ClusterSite, SiteCluster } from "./clusters";
 export * from "./records";
 export * from "./format";
 export { normalizeLaunch, normalizeDetail, normalizeLauncher, normalizeArticle, dedupeLaunches } from "./normalize";

@@ -1,12 +1,12 @@
 "use client";
 
-import { approximateTrajectory, vehicleHue, type LaunchSummary, type TrackPoint } from "@starglobe/data";
+import { approximateTrajectory, clusterSites, destinationPoint, shortSiteName, vehicleHue, type LaunchSummary, type TrackPoint } from "@starglobe/data";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { publishLabels } from "./label-bus";
-import { atmosFragment, atmosVertex, earthFragment, earthVertex, skyFragment, skyVertex, trailFragment, trailVertex } from "./shaders";
+import { publishLabels, type ScreenLabel } from "./label-bus";
+import { atmosFragment, atmosVertex, earthFragment, earthVertex, ribbonFragment, ribbonVertex, skyFragment, skyVertex, trailFragment, trailVertex } from "./shaders";
 import type { SiteModel } from "./types";
 
 const ALT_EXAG = 5.4;
@@ -47,11 +47,9 @@ function blankTexture() {
 }
 
 function Earth({
-  highlight,
   stateMix,
   onMiss,
 }: {
-  highlight: THREE.Texture;
   stateMix: MutableRefObject<number>;
   onMiss: () => void;
 }) {
@@ -62,17 +60,15 @@ function Earth({
         uEarth: { value: blank },
         uTopo: { value: blank },
         uBorders: { value: blank },
-        uHighlight: { value: highlight },
         uHasMap: { value: 0 },
         uState: { value: 0 },
         uTime: { value: 0 },
-        uHiColor: { value: new THREE.Color("#ff3348") },
       },
       vertexShader: earthVertex,
       fragmentShader: earthFragment,
       toneMapped: false,
     });
-  }, [highlight]);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -99,7 +95,6 @@ function Earth({
   useFrame(({ clock }) => {
     material.uniforms.uTime.value = clock.elapsedTime;
     material.uniforms.uState.value = stateMix.current;
-    material.uniforms.uHighlight.value = highlight;
   });
 
   return (
@@ -261,21 +256,44 @@ function Trail({ points, color }: { points: TrackPoint[]; color: string }) {
   );
 }
 
+const CORRIDOR_SEC = 25 * 60;
+
+function corridorPoints(points: TrackPoint[]) {
+  const early = points.filter((point) => point.tSec <= CORRIDOR_SEC);
+  return early.length >= 6 ? early : points.slice(0, Math.max(6, Math.floor(points.length * 0.28)));
+}
+
 function LaunchTrail({ launch }: { launch: LaunchSummary }) {
-  const points = useMemo(() => approximateTrajectory(launch).points, [launch]);
-  const color = vehicleHue(launch.vehicle.family) === "red" ? "#ff3355" : "#7ef0ff";
+  const points = useMemo(() => corridorPoints(approximateTrajectory(launch).points), [launch]);
+  const color = vehicleHue(launch.vehicle.family) === "red" ? "#ff3348" : "#7ef0ff";
   return <Trail points={points} color={color} />;
+}
+
+function PulseRing({ color }: { color: string }) {
+  const ref = useRef<THREE.Mesh>(null);
+  useFrame(({ clock }) => {
+    const scale = 1 + Math.sin(clock.elapsedTime * 2.2) * 0.16;
+    ref.current?.scale.setScalar(scale);
+  });
+  return (
+    <mesh ref={ref} rotation={[Math.PI / 2, 0, 0]}>
+      <torusGeometry args={[0.04, 0.0022, 8, 48]} />
+      <meshBasicMaterial color={color} transparent opacity={0.95} toneMapped={false} />
+    </mesh>
+  );
 }
 
 function Markers({
   sites,
   tones,
   selected,
+  pulseId,
   onSelect,
 }: {
   sites: SiteModel[];
   tones: Record<string, "red" | "cyan">;
   selected: string | null;
+  pulseId: string | null;
   onSelect: (id: string) => void;
 }) {
   return (
@@ -301,6 +319,7 @@ function Markers({
               <torusGeometry args={[active ? 0.04 : 0.026, 0.0015, 8, 40]} />
               <meshBasicMaterial color={color} transparent opacity={0.9} toneMapped={false} />
             </mesh>
+            {pulseId === site.id ? <PulseRing color={color} /> : null}
           </group>
         );
       })}
@@ -308,16 +327,33 @@ function Markers({
   );
 }
 
+function projectSite(lat: number, lon: number, camera: THREE.Camera, width: number, height: number) {
+  const world = latLonToVec3(lat, lon, 1.02);
+  const normal = world.clone().normalize();
+  const facing = normal.dot(camera.position.clone().sub(world).normalize());
+  const opacity = THREE.MathUtils.smoothstep(facing, 0.24, 0.55);
+  const ndc = world.clone().project(camera);
+  return {
+    x: (ndc.x * 0.5 + 0.5) * width,
+    y: (-ndc.y * 0.5 + 0.5) * height,
+    opacity: facing > 0.24 ? opacity : 0,
+  };
+}
+
 function Rig({
   focus,
   sites,
   tones,
+  selected,
+  expanded,
   reduce,
   stateMix,
 }: {
   focus: [number, number, number] | null;
   sites: SiteModel[];
   tones: Record<string, "red" | "cyan">;
+  selected: string | null;
+  expanded: string | null;
   reduce: boolean;
   stateMix: MutableRefObject<number>;
 }) {
@@ -332,17 +368,21 @@ function Rig({
     next.minDistance = 1.22;
     next.maxDistance = 5.6;
     next.autoRotate = !reduce;
-    next.autoRotateSpeed = 0.32;
+    next.autoRotateSpeed = 0.28;
     return next;
   }, [camera, gl, reduce]);
+  const clusters = useMemo(() => clusterSites(sites), [sites]);
   const flying = useRef(0);
+  const spinTarget = useRef(reduce ? 0 : 0.28);
+  const spin = useRef(reduce ? 0 : 0.28);
   const focusKey = focus ? focus.join(",") : "";
   useEffect(() => {
-    flying.current = focus ? 1.3 : 0;
+    flying.current = focus ? 2.4 : 0;
+    if (focus) spinTarget.current = 0;
   }, [focusKey, focus]);
   useEffect(() => {
     const stop = () => {
-      controls.autoRotate = false;
+      spinTarget.current = 0;
       flying.current = 0;
     };
     controls.addEventListener("start", stop);
@@ -357,46 +397,221 @@ function Rig({
     stateMix.current = THREE.MathUtils.clamp((2.15 - distance) / 0.75, 0, 1);
     if (focus && flying.current > 0) {
       const radial = new THREE.Vector3(...focus).normalize();
-      camera.position.lerp(radial.clone().multiplyScalar(1.58), 1 - Math.pow(0.05, delta));
-      controls.target.lerp(radial.clone().multiplyScalar(0.12), 1 - Math.pow(0.05, delta));
+      const ease = 1 - Math.pow(0.22, delta);
+      camera.position.lerp(radial.clone().multiplyScalar(1.7), ease);
+      controls.target.lerp(radial.clone().multiplyScalar(0.08), ease);
       flying.current = Math.max(0, flying.current - delta);
-      controls.autoRotate = false;
+      spinTarget.current = 0;
     }
+    spin.current += (spinTarget.current - spin.current) * (1 - Math.pow(0.28, delta));
+    controls.autoRotate = spin.current > 0.02;
+    controls.autoRotateSpeed = spin.current;
     controls.update();
     stamp.current += delta;
     if (stamp.current < 0.08) return;
     stamp.current = 0;
-    publishLabels(
-      sites.map((site) => {
-        const position = latLonToVec3(site.latitude, site.longitude, 1.02).project(camera);
-        return {
-          id: site.id,
-          name: shortSite(site.name),
-          x: (position.x * 0.5 + 0.5) * size.width,
-          y: (-position.y * 0.5 + 0.5) * size.height,
-          visible: position.z < 1,
-          hot: tones[site.id] === "red",
-        };
-      }),
-    );
+    const close = distance < 2.02;
+    const labels: ScreenLabel[] = [];
+    for (const cluster of clusters) {
+      const open = close || expanded === cluster.id || cluster.members.some((member) => member.id === selected);
+      if (!open) {
+        const spot = projectSite(cluster.latitude, cluster.longitude, camera, size.width, size.height);
+        const hot = cluster.members.some((member) => tones[member.id] === "red");
+        labels.push({
+          id: cluster.id,
+          siteId: cluster.members[0]!.id,
+          name: cluster.members.length === 1 ? shortSiteName(cluster.members[0]!.name) : cluster.label,
+          x: spot.x,
+          y: spot.y,
+          anchorX: spot.x,
+          anchorY: spot.y,
+          opacity: spot.opacity,
+          hot,
+          cluster: cluster.members.length > 1,
+          leader: false,
+        });
+        continue;
+      }
+      const pads = cluster.members.map((member) => {
+        const spot = projectSite(member.latitude, member.longitude, camera, size.width, size.height);
+        return { member, ...spot };
+      });
+      const shown = pads.filter((pad) => pad.opacity > 0.04).sort((a, b) => a.y - b.y);
+      shown.forEach((pad, index) => {
+        const spread = shown.length > 1 ? (index - (shown.length - 1) / 2) * 40 : 0;
+        labels.push({
+          id: pad.member.id,
+          siteId: pad.member.id,
+          name: shortSiteName(pad.member.name),
+          x: pad.x + 18,
+          y: pad.y + spread,
+          anchorX: pad.x,
+          anchorY: pad.y,
+          opacity: pad.opacity,
+          hot: tones[pad.member.id] === "red",
+          cluster: false,
+          leader: shown.length > 1,
+        });
+      });
+    }
+    publishLabels(labels);
   });
   return null;
 }
 
-function shortSite(name: string) {
-  if (name === "Starbase") return "STARBASE TX";
-  if (name === "Vandenberg") return "VANDENBERG";
-  if (name === "Kennedy Space Center") return "LC-39A";
-  if (name === "Cape Canaveral") return "SLC-40";
-  if (name === "Omelek Island") return "OMELEK";
-  return name.toUpperCase();
+function Ribbon({ points, color, replayKey }: { points: TrackPoint[]; color: string; replayKey: string }) {
+  const geometry = useMemo(() => buildRibbon(points), [points]);
+  const material = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: { uColor: { value: new THREE.Color(color) }, uHead: { value: 0 } },
+        vertexShader: ribbonVertex,
+        fragmentShader: ribbonFragment,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+      }),
+    [color],
+  );
+  const started = useRef(0);
+  useEffect(() => {
+    started.current = performance.now();
+  }, [replayKey]);
+  useFrame(() => {
+    const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const elapsed = (performance.now() - started.current) / 1600;
+    material.uniforms.uHead!.value = reduce ? 1 : Math.min(1, elapsed);
+  });
+  if (!geometry) return null;
+  return <mesh geometry={geometry} material={material} />;
+}
+
+function Corridor({ points, color, replayKey }: { points: TrackPoint[]; color: string; replayKey: string }) {
+  if (points.length < 2) return null;
+  return (
+    <group>
+      <Ribbon points={points} color={color} replayKey={replayKey} />
+      <Trail points={corridorPoints(points)} color={color} />
+    </group>
+  );
+}
+
+function buildRibbon(points: TrackPoint[]) {
+  const source = corridorPoints(points);
+  if (source.length < 2) return null;
+  const step = Math.max(1, Math.floor(source.length / 40));
+  const sampled = source.filter((_, index) => index % step === 0);
+  const last = source[source.length - 1];
+  if (last && sampled[sampled.length - 1] !== last) sampled.push(last);
+  const vecs = sampled.map((point) => latLonToVec3(point.lat, point.lon, 1 + (point.altKm / 6371) * 2.4));
+  const positions: number[] = [];
+  const sides: number[] = [];
+  const along: number[] = [];
+  const indices: number[] = [];
+  vecs.forEach((point, index) => {
+    const prev = vecs[Math.max(0, index - 1)]!;
+    const next = vecs[Math.min(vecs.length - 1, index + 1)]!;
+    const tangent = next.clone().sub(prev);
+    if (tangent.lengthSq() < 1e-8) tangent.set(0, 1, 0);
+    tangent.normalize();
+    const side = new THREE.Vector3().crossVectors(point.clone().normalize(), tangent).normalize();
+    const left = point.clone().addScaledVector(side, 0.02);
+    const right = point.clone().addScaledVector(side, -0.02);
+    positions.push(left.x, left.y, left.z, right.x, right.y, right.z);
+    sides.push(0, 1);
+    const fade = index / Math.max(1, vecs.length - 1);
+    along.push(fade, fade);
+  });
+  for (let index = 0; index < vecs.length - 1; index += 1) {
+    const start = index * 2;
+    indices.push(start, start + 1, start + 2, start + 1, start + 3, start + 2);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("aSide", new THREE.Float32BufferAttribute(sides, 1));
+  geo.setAttribute("aAlong", new THREE.Float32BufferAttribute(along, 1));
+  geo.setIndex(indices);
+  return geo;
+}
+
+function WindowFan({ launch, color }: { launch: LaunchSummary; color: string }) {
+  const geometry = useMemo(() => {
+    const track = approximateTrajectory(launch);
+    const pad = latLonToVec3(launch.pad.latitude, launch.pad.longitude, 1.012);
+    const positions = [pad.x, pad.y, pad.z];
+    for (let deg = -16; deg <= 16; deg += 2) {
+      const dest = destinationPoint(launch.pad.latitude, launch.pad.longitude, track.azimuthDeg + deg, 0.02);
+      const point = latLonToVec3(dest.lat, dest.lon, 1.01);
+      positions.push(point.x, point.y, point.z);
+    }
+    positions.push(pad.x, pad.y, pad.z);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    return geo;
+  }, [launch]);
+  const line = useMemo(() => {
+    const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.75, toneMapped: false });
+    const object = new THREE.Line(geometry, material);
+    object.frustumCulled = false;
+    return object;
+  }, [color, geometry]);
+  return <primitive object={line} />;
+}
+
+function orbitLoop(inclination: number, node: number) {
+  const inc = (inclination * Math.PI) / 180;
+  const shift = (node * Math.PI) / 180;
+  const positions: number[] = [];
+  for (let index = 0; index <= 160; index += 1) {
+    const u = (index / 160) * Math.PI * 2;
+    const lat = Math.asin(Math.max(-1, Math.min(1, Math.sin(inc) * Math.sin(u))));
+    const lon = Math.atan2(Math.cos(inc) * Math.sin(u), Math.cos(u)) + shift;
+    const point = latLonToVec3((lat * 180) / Math.PI, (lon * 180) / Math.PI, 1.016);
+    positions.push(point.x, point.y, point.z);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  return geo;
+}
+
+function OrbitLine({ geometry, color }: { geometry: THREE.BufferGeometry; color: string }) {
+  const line = useMemo(() => {
+    const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.28, toneMapped: false });
+    const object = new THREE.Line(geometry, material);
+    object.frustumCulled = false;
+    return object;
+  }, [color, geometry]);
+  return <primitive object={line} />;
+}
+
+function OrbitRings() {
+  const rings = useMemo(
+    () => [
+      { geo: orbitLoop(51.6, 18), color: "#d7f6ff" },
+      { geo: orbitLoop(53, 150), color: "#7ef0ff" },
+      { geo: orbitLoop(70, 250), color: "#9fdfff" },
+    ],
+    [],
+  );
+  return (
+    <group>
+      {rings.map((ring) => (
+        <OrbitLine key={ring.color} geometry={ring.geo} color={ring.color} />
+      ))}
+    </group>
+  );
 }
 
 export function GlobeCanvas({
   sites,
   tones,
   selected,
+  expanded = null,
   focus,
+  pulseId = null,
+  showOrbits = false,
   trackLaunch,
   trackPoints = null,
   onSelect,
@@ -404,18 +619,21 @@ export function GlobeCanvas({
   sites: SiteModel[];
   tones: Record<string, "red" | "cyan">;
   selected: string | null;
+  expanded?: string | null;
   focus: [number, number, number] | null;
+  pulseId?: string | null;
+  showOrbits?: boolean;
   trackLaunch: LaunchSummary | null;
   trackPoints?: TrackPoint[] | null;
   onSelect: (id: string) => void;
 }) {
   const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const stateMix = useRef(0);
-  const highlight = useMemo(() => {
-    const texture = new THREE.CanvasTexture(document.createElement("canvas"));
-    texture.colorSpace = THREE.NoColorSpace;
-    return texture;
-  }, []);
+  const color = trackPoints?.length ? "#ff3348" : trackLaunch && vehicleHue(trackLaunch.vehicle.family) === "red" ? "#ff3348" : "#7ef0ff";
+  const shown = useMemo(() => {
+    if (trackPoints?.length) return trackPoints;
+    return trackLaunch ? approximateTrajectory(trackLaunch).points : [];
+  }, [trackLaunch, trackPoints]);
   return (
     <Canvas
       camera={{ position: [1.5, 0.45, 2.35], fov: 40, near: 0.01, far: 80 }}
@@ -425,64 +643,13 @@ export function GlobeCanvas({
     >
       <color attach="background" args={["#03060c"]} />
       <Sky />
-      <Earth highlight={highlight} stateMix={stateMix} onMiss={() => onSelect("")} />
+      <Earth stateMix={stateMix} onMiss={() => onSelect("")} />
       <Atmosphere />
-      <Markers sites={sites} tones={tones} selected={selected} onSelect={onSelect} />
-      {trackPoints?.length ? <Trail points={trackPoints} color="#ff3355" /> : trackLaunch ? <LaunchTrail launch={trackLaunch} /> : null}
-      <Rig focus={focus} sites={sites} tones={tones} reduce={reduce} stateMix={stateMix} />
-      <HighlightBridge texture={highlight} launch={trackLaunch} points={trackPoints ?? null} />
+      <Markers sites={sites} tones={tones} selected={selected} pulseId={pulseId} onSelect={onSelect} />
+      {shown.length ? <Corridor points={shown} color={color} replayKey={trackLaunch?.id ?? "track"} /> : null}
+      {trackLaunch ? <WindowFan launch={trackLaunch} color={color} /> : null}
+      {showOrbits ? <OrbitRings /> : null}
+      <Rig focus={focus} sites={sites} tones={tones} selected={selected} expanded={expanded} reduce={reduce} stateMix={stateMix} />
     </Canvas>
   );
-}
-
-function HighlightBridge({
-  texture,
-  launch,
-  points,
-}: {
-  texture: THREE.Texture;
-  launch: LaunchSummary | null;
-  points: TrackPoint[] | null;
-}) {
-  useEffect(() => {
-    let alive = true;
-    const canvas = texture.image as HTMLCanvasElement;
-    canvas.width = 1024;
-    canvas.height = 512;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const sampled = points?.length ? points : launch ? approximateTrajectory(launch).points : [];
-    if (!sampled.length) {
-      texture.needsUpdate = true;
-      return;
-    }
-    void import("@starglobe/data/overflight").then(({ countriesAlong, COUNTRIES }) => {
-      if (!alive) return;
-      const track = { points: sampled };
-      const hits = new Set(countriesAlong(track.points).map((country) => `${country.iso}:${country.name}`));
-      const color = points?.length || (launch && vehicleHue(launch.vehicle.family) === "red") ? "rgba(255,51,72,0.95)" : "rgba(126,240,255,0.9)";
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = color;
-      for (const country of COUNTRIES) {
-        if (!hits.has(`${country.iso}:${country.name}`)) continue;
-        ctx.beginPath();
-        for (const ring of country.rings) {
-          ring.forEach(([lon, lat], index) => {
-            const x = ((lon + 180) / 360) * canvas.width;
-            const y = ((90 - lat) / 180) * canvas.height;
-            if (index === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-          });
-          ctx.closePath();
-        }
-        ctx.fill("evenodd");
-      }
-      texture.needsUpdate = true;
-    });
-    return () => {
-      alive = false;
-    };
-  }, [launch, points, texture]);
-  return null;
 }

@@ -37,7 +37,7 @@ export function Header() {
                 key={href}
                 href={href}
                 className={cn(
-                  "shrink-0 rounded-full px-3 py-1 text-sm text-mist transition hover:text-white",
+                  "hud-pop shrink-0 rounded-full px-3 py-1 text-sm text-mist transition duration-200 hover:text-white hover:shadow-[0_0_14px_rgba(126,240,255,0.25)]",
                   active && "bg-white/10 text-white",
                 )}
               >

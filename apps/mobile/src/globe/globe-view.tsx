@@ -3,6 +3,7 @@ import type { LaunchSummary } from "@starglobe/data";
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { FallbackGlobe } from "./fallback-globe";
+import { useMobileLabels } from "./labels";
 import { GlobeScene, type Spin } from "./scene";
 
 class GlobeBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
@@ -29,7 +30,8 @@ export function GlobeView({
   const spin = useRef<Spin>({ yaw: 0.57, pitch: 1.25, dist: 2.85, dragging: false, hold: true });
   const [failed, setFailed] = useState(false);
   const [reduce, setReduce] = useState(false);
-  const tracked = useMemo(() => launches.slice(0, 8), [launches]);
+  const tracked = useMemo(() => launches.slice(0, 4), [launches]);
+  const labels = useMobileLabels();
 
   useEffect(() => {
     if (Platform.OS !== "web" || typeof window === "undefined" || !window.matchMedia) return;
@@ -78,6 +80,22 @@ export function GlobeView({
             <Text style={styles.zoomText}>−</Text>
           </Pressable>
         </View>
+        {labels.map((label) => (
+          <Pressable
+            key={label.id}
+            style={[
+              styles.pill,
+              {
+                left: Math.max(8, Math.min(label.x, 280)),
+                top: Math.max(8, Math.min(label.y, height - 36)),
+                opacity: label.opacity,
+              },
+            ]}
+            pointerEvents={label.opacity < 0.35 ? "none" : "auto"}
+          >
+            <Text style={[styles.pillText, label.hot && styles.pillHot]}>{label.name}</Text>
+          </Pressable>
+        ))}
         <Text style={styles.caption}>Starship red · Falcon cyan · approximate tracks</Text>
       </View>
     </GlobeBoundary>
@@ -106,4 +124,16 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 0.3,
   },
+  pill: {
+    position: "absolute",
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: "rgba(7,17,29,0.72)",
+    borderWidth: 1,
+    borderColor: "rgba(126,240,255,0.45)",
+  },
+  pillText: { color: "#7ef0ff", fontSize: 12, letterSpacing: 0.6 },
+  pillHot: { color: "#ff3348" },
 });

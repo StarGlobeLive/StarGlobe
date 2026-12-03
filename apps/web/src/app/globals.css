@@ -30,12 +30,18 @@ a {
   text-underline-offset: 3px;
 }
 
-.ticker-track {
-  animation: ticker 70s linear infinite;
+.ticker-mask {
+  mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 40px), transparent);
 }
 
-.ticker-track:hover {
+.ticker-mask:hover .ticker-track,
+.ticker-mask:active .ticker-track,
+.ticker-mask:focus-within .ticker-track {
   animation-play-state: paused;
+}
+
+.ticker-track {
+  animation: ticker 70s linear infinite;
 }
 
 @keyframes ticker {
@@ -47,9 +53,40 @@ a {
   }
 }
 
+.hud-glass {
+  background: rgba(7, 17, 29, 0.62);
+  border: 1px solid rgba(126, 240, 255, 0.28);
+  backdrop-filter: blur(20px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 18px 44px rgba(0, 0, 0, 0.38);
+}
+
+.hud-glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(160deg, rgba(126, 240, 255, 0.72), rgba(255, 255, 255, 0.22) 28%, rgba(126, 240, 255, 0.08));
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ticker-track {
     animation: none;
+  }
+
+  .hud-pop {
+    transition: none;
   }
 }
 

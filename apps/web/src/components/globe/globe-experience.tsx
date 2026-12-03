@@ -12,7 +12,7 @@ import {
 import { countriesAlong } from "@starglobe/data/overflight";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Countdown } from "@/components/countdown";
 import { ShareBar } from "@/components/share-bar";
 import { StatusPill } from "@/components/status-pill";
@@ -21,6 +21,22 @@ import { VisibilityPanel } from "@/components/visibility-panel";
 import { Button } from "@/components/ui/button";
 import { useScreenLabels } from "./label-bus";
 import type { SiteModel } from "./types";
+
+function placeLabel(
+  x: number,
+  y: number,
+  blocks: { left: number; top: number; right: number; bottom: number }[],
+  keep: boolean,
+) {
+  const width = typeof window === "undefined" ? 390 : window.innerWidth;
+  const height = typeof window === "undefined" ? 800 : window.innerHeight;
+  const hits = blocks.find((block) => x > block.left - 8 && x < block.right - 4 && y > block.top - 8 && y < block.bottom + 4);
+  if (hits && !keep) return null;
+  let nextX = Math.min(Math.max(x, 8), width - 150);
+  let nextY = Math.min(Math.max(y, 68), height - 58);
+  if (hits) nextY = Math.min(hits.bottom + 18, height - 58);
+  return { x: nextX, y: nextY };
+}
 
 function focusOf(site: SiteModel): [number, number, number] {
   const phi = ((90 - site.latitude) * Math.PI) / 180;
@@ -51,7 +67,13 @@ export function GlobeExperience({
 }) {
   const [now, setNow] = useState<number | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [aimId, setAimId] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [showTrack, setShowTrack] = useState(true);
+  const [showOrbits, setShowOrbits] = useState(false);
+  const cardRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const [blocks, setBlocks] = useState<{ left: number; top: number; right: number; bottom: number }[]>([]);
   useEffect(() => {
     const tick = () => setNow(Date.now());
     tick();
@@ -71,13 +93,34 @@ export function GlobeExperience({
     }
     return map;
   }, [sites, launches, clock]);
-  const focus = site ? focusOf(site) : null;
+  const aimed = site ?? sites.find((item) => item.id === aimId) ?? null;
+  const focus = aimed ? focusOf(aimed) : null;
   const labels = useScreenLabels();
-  const overflown = useMemo(() => {
-    if (!tracked || !Number.isFinite(tracked.pad.latitude)) return [];
-    return countriesAlong(approximateTrajectory(tracked).points);
-  }, [tracked]);
   const trackPoints = useMemo(() => (tracked ? approximateTrajectory(tracked).points : []), [tracked]);
+  const corridor = useMemo(() => trackPoints.filter((point) => point.tSec <= 25 * 60), [trackPoints]);
+  const overflown = useMemo(() => {
+    const sample = corridor.length >= 6 ? corridor : trackPoints.slice(0, 40);
+    if (!sample.length) return [];
+    return countriesAlong(sample);
+  }, [corridor, trackPoints]);
+  const pulseId = useMemo(() => {
+    if (!next) return null;
+    return sites.find((item) => item.pads.some((pad) => pad.id === next.pad.id))?.id ?? null;
+  }, [next, sites]);
+  useEffect(() => {
+    const measure = () => {
+      const nextBlocks = [cardRef.current, panelRef.current]
+        .filter((node): node is HTMLElement => Boolean(node))
+        .map((node) => {
+          const box = node.getBoundingClientRect();
+          return { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
+        });
+      setBlocks(nextBlocks);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [selected, next]);
 
   return (
     <div className="absolute inset-0">
@@ -85,28 +128,68 @@ export function GlobeExperience({
         sites={sites}
         tones={tones}
         selected={selected}
+        expanded={expanded}
         focus={focus}
+        pulseId={pulseId}
+        showOrbits={showOrbits}
         trackLaunch={tracked}
-        onSelect={(id) => setSelected(id || null)}
+        onSelect={(id) => {
+          setSelected(id || null);
+          if (!id) setExpanded(null);
+        }}
       />
       <div className="pointer-events-none absolute inset-0">
-        {labels.map((label) => (
-          <button
-            key={label.id}
-            type="button"
-            className="pointer-events-auto absolute font-mono text-[10px] tracking-[0.18em]"
-            style={{
-              left: label.x,
-              top: label.y,
-              transform: "translate(10px, -50%)",
-              opacity: label.visible ? 1 : 0,
-              color: label.hot ? "#ff6677" : "#b7f6ff",
-            }}
-            onClick={() => setSelected(label.id)}
-          >
-            {label.name}
-          </button>
-        ))}
+        <svg className="absolute inset-0 h-full w-full">
+          {labels.map((label) => {
+            const keep = label.siteId === selected || label.siteId === aimId || label.id === expanded;
+            const placed = placeLabel(label.x, label.y, blocks, keep);
+            if (!placed || label.opacity < 0.25 || !label.leader) return null;
+            if (Math.hypot(placed.x - label.anchorX, placed.y - label.anchorY) > 96) return null;
+            return (
+              <line
+                key={label.id}
+                x1={label.anchorX}
+                y1={label.anchorY}
+                x2={placed.x}
+                y2={placed.y}
+                stroke={label.hot ? "#ff3348" : "#7ef0ff"}
+                strokeOpacity={label.opacity * 0.8}
+                strokeWidth="1"
+              />
+            );
+          })}
+        </svg>
+        {labels.map((label) => {
+          const keep = label.siteId === selected || label.siteId === aimId || label.id === expanded;
+          const placed = placeLabel(label.x, label.y, blocks, keep);
+          if (!placed) return null;
+          const hidden = label.opacity < 0.25;
+          return (
+            <button
+              key={label.id}
+              type="button"
+              className="hud-pop absolute flex min-h-11 min-w-11 items-center rounded-full border border-white/10 bg-[rgba(7,17,29,0.72)] px-3 font-mono text-[13px] tracking-[0.12em] shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md transition duration-200 hover:shadow-[0_0_18px_rgba(126,240,255,0.35)]"
+              style={{
+                left: placed.x,
+                top: placed.y,
+                transform: "translate(0, -50%)",
+                opacity: label.opacity,
+                pointerEvents: hidden ? "none" : "auto",
+                color: label.hot ? "#ff3348" : "#7ef0ff",
+              }}
+              onClick={() => {
+                if (label.cluster) {
+                  setExpanded(label.id);
+                  setAimId(label.siteId);
+                  return;
+                }
+                setSelected(label.siteId);
+              }}
+            >
+              {label.name}
+            </button>
+          );
+        })}
         <div className="pointer-events-none absolute inset-4 hidden md:block">
           <span className="absolute left-0 top-14 h-8 w-8 border-l border-t border-cyan/40" />
           <span className="absolute right-0 top-14 h-8 w-8 border-r border-t border-cyan/40" />
@@ -114,16 +197,16 @@ export function GlobeExperience({
           <span className="absolute bottom-10 right-0 h-8 w-8 border-b border-r border-cyan/40" />
         </div>
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_50%,rgba(3,6,12,0.72)_100%)]" />
-        {next ? (
-          <section className="pointer-events-auto absolute left-3 top-16 w-[min(100%-1.5rem,22rem)] rounded-3xl border border-cyan/20 bg-[#07111d]/75 p-4 backdrop-blur-md md:left-6 md:top-20">
+        {next && !site ? (
+          <section ref={cardRef} className="hud-glass pointer-events-auto absolute left-3 top-16 w-[min(100%-1.5rem,22rem)] rounded-3xl p-5 md:left-6 md:top-20">
             <p className="font-mono text-[10px] tracking-[0.28em] text-cyan/80">NEXT LAUNCH</p>
-            <h1 className={`mt-1 text-2xl leading-tight ${vehicleHue(next.vehicle.family) === "red" ? "text-flare" : "text-white"}`}>
+            <h1 className={`mt-2 text-[28px] leading-tight ${vehicleHue(next.vehicle.family) === "red" ? "text-flare" : "text-white"}`}>
               {missionShortName(next.name)}
             </h1>
-            <p className="mt-1 text-sm text-mist">
+            <p className="mt-1 text-[15px] text-mist">
               {next.pad.name} · {formatWhen(next)}
             </p>
-            <Countdown net={next.net} precision={next.netPrecision} className="mt-3" />
+            <Countdown net={next.net} precision={next.netPrecision} className="mt-3 text-[28px] md:text-4xl" />
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <StatusPill abbrev={next.status.abbrev} />
               <Button asChild size="sm" variant="ghost">
@@ -139,15 +222,18 @@ export function GlobeExperience({
               >
                 Fly to pad
               </Button>
+              <Button size="sm" variant="ghost" onClick={() => setShowOrbits((value) => !value)}>
+                {showOrbits ? "Hide orbits" : "ISS / Starlink"}
+              </Button>
             </div>
           </section>
         ) : null}
         {site ? (
-          <section className="pointer-events-auto absolute inset-x-3 bottom-12 rounded-3xl border border-cyan/25 bg-[#071018]/82 p-4 backdrop-blur-xl md:inset-x-auto md:right-6 md:bottom-16 md:w-[400px]">
+          <section ref={panelRef} className="hud-glass pointer-events-auto absolute inset-x-3 bottom-16 max-h-[42dvh] overflow-y-auto rounded-3xl p-5 md:inset-x-auto md:right-6 md:bottom-16 md:max-h-[70dvh] md:w-[400px]">
             <p className="font-mono text-[10px] tracking-[0.28em] text-cyan/80">LAUNCH SITE</p>
-            <h2 className="mt-1 text-4xl tracking-tight">{site.name}</h2>
+            <h2 className="mt-2 text-[32px] leading-none tracking-tight md:text-[40px]">{site.name}</h2>
             <p className="text-cyan">{site.region}</p>
-            <p className="mt-3 text-sm leading-relaxed text-white/75">{site.description}</p>
+            <p className="mt-3 text-[15px] leading-relaxed text-white/75">{site.description}</p>
             <p className="mt-3 font-mono text-xs text-white/55">
               {coord(site.latitude, "N", "S")}, {coord(site.longitude, "E", "W")}
             </p>

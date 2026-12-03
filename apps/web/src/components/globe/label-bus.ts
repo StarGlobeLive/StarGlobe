@@ -4,11 +4,16 @@ import { useEffect, useState } from "react";
 
 export interface ScreenLabel {
   id: string;
+  siteId: string;
   name: string;
   x: number;
   y: number;
-  visible: boolean;
+  anchorX: number;
+  anchorY: number;
+  opacity: number;
   hot: boolean;
+  cluster: boolean;
+  leader: boolean;
 }
 
 let current: ScreenLabel[] = [];
