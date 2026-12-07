@@ -1,4 +1,16 @@
-import { approximateTrajectory, clusterSites, shortSiteName, vehicleHue, type LaunchSummary, type TrackPoint } from "@starglobe/data";
+import {
+  approximateTrajectory,
+  boosterProgress,
+  clusterSites,
+  replayProfileFor,
+  sampleReplay,
+  shortSiteName,
+  trackPointAt,
+  vehicleHue,
+  type LaunchSummary,
+  type TrackPoint,
+} from "@starglobe/data";
+import { publishReplay, replayClock } from "./replay-clock";
 import { publishMobileLabels } from "./labels";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
@@ -295,6 +307,65 @@ function Markers({ launches }: { launches: LaunchSummary[] }) {
   );
 }
 
+function liftVec(lat: number, lon: number, altKm: number) {
+  const height = 1 + (Math.min(altKm, 300) / 6371) * 3.1;
+  const point = latLonToVec(lat, lon, height);
+  return new THREE.Vector3(point.x, point.y, point.z);
+}
+
+function MobileReplay({ launch }: { launch: LaunchSummary }) {
+  const profile = useMemo(() => replayProfileFor(launch), [launch]);
+  const points = useMemo(() => approximateTrajectory(launch).points, [launch]);
+  const ship = useRef<THREE.Group>(null);
+  const booster = useRef<THREE.Group>(null);
+  const color = profile.accent === "red" ? "#ff3348" : "#7ef0ff";
+  useFrame((_, delta) => {
+    if (!replayClock.active) return;
+    if (replayClock.playing) {
+      replayClock.tSec = Math.min(profile.durationSec, replayClock.tSec + delta * replayClock.speed);
+      if (replayClock.tSec >= profile.durationSec) replayClock.playing = false;
+    }
+    const sample = sampleReplay(profile, replayClock.tSec);
+    publishReplay(sample);
+    const shipPoint = trackPointAt(points, sample.tSec);
+    if (ship.current) {
+      const pos = liftVec(shipPoint.lat, shipPoint.lon, sample.altKm);
+      ship.current.position.copy(pos);
+      ship.current.rotation.z = sample.flip ? Math.PI : 0;
+    }
+    if (booster.current) {
+      const show = sample.separated && replayClock.tSec <= profile.boosterEndSec + 8;
+      booster.current.visible = show;
+      const sep = trackPointAt(points, profile.separationSec);
+      const progress = boosterProgress(profile, sample.tSec);
+      const back = profile.boosterReturn === "pad" || profile.boosterReturn === "catch" ? 1 : 0.4;
+      const lat = sep.lat + (launch.pad.latitude - sep.lat) * back * progress;
+      const lon = sep.lon + (launch.pad.longitude - sep.lon) * back * progress;
+      booster.current.position.copy(liftVec(lat, lon, Math.max(0, sep.altKm * (1 - progress))));
+    }
+  });
+  return (
+    <group>
+      <group ref={ship}>
+        <mesh>
+          <sphereGeometry args={[0.014, 8, 8]} />
+          <meshBasicMaterial color={color} />
+        </mesh>
+        <mesh position={[0, -0.02, 0]}>
+          <coneGeometry args={[0.008, 0.035, 6]} />
+          <meshBasicMaterial color={color} transparent opacity={0.7} />
+        </mesh>
+      </group>
+      <group ref={booster} visible={false}>
+        <mesh>
+          <sphereGeometry args={[0.011, 8, 8]} />
+          <meshBasicMaterial color={color} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
 function corridorOf(points: TrackPoint[]) {
   const early = points.filter((point) => point.tSec <= 25 * 60);
   return early.length >= 6 ? early : points.slice(0, 48);
@@ -390,11 +461,13 @@ export function GlobeScene({
   selectedId,
   spin,
   reduce,
+  replayLaunch = null,
 }: {
   launches: LaunchSummary[];
   selectedId: string | null;
   spin: MutableRefObject<Spin>;
   reduce: boolean;
+  replayLaunch?: LaunchSummary | null;
 }) {
   const tracks = useMemo(() => {
     const upcoming = launches
@@ -429,6 +502,7 @@ export function GlobeScene({
         <Trail key={track.id} points={track.points} color={track.color} animate={!reduce && track.id === (selectedId ?? tracks[0]?.id)} />
       ))}
       <Rig spin={spin} focus={focus} reduce={reduce} launches={launches} />
+      {replayLaunch && !reduce ? <MobileReplay launch={replayLaunch} /> : null}
       <mesh
         onPointerDown={(event) => {
           event.stopPropagation();

@@ -6,6 +6,7 @@ import {
   missionShortName,
   nextFromSite,
   pickNextLaunch,
+  replayProfileFor,
   vehicleHue,
   type LaunchSummary,
 } from "@starglobe/data";
@@ -20,6 +21,8 @@ import { Ticker } from "@/components/ticker";
 import { VisibilityPanel } from "@/components/visibility-panel";
 import { Button } from "@/components/ui/button";
 import { useScreenLabels } from "./label-bus";
+import { armReplay, stopReplay } from "./replay-clock";
+import { ReplayHud } from "./replay-hud";
 import type { SiteModel } from "./types";
 
 function placeLabel(
@@ -71,9 +74,22 @@ export function GlobeExperience({
   const [expanded, setExpanded] = useState<string | null>(null);
   const [showTrack, setShowTrack] = useState(true);
   const [showOrbits, setShowOrbits] = useState(false);
+  const [replayOf, setReplayOf] = useState<LaunchSummary | null>(null);
+  const [reduce, setReduce] = useState(false);
   const cardRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const [blocks, setBlocks] = useState<{ left: number; top: number; right: number; bottom: number }[]>([]);
+  useEffect(() => {
+    setReduce(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const slug = new URLSearchParams(window.location.search).get("replay");
+    if (!slug) return;
+    const match = launches.find((item) => item.slug === slug);
+    if (!match) return;
+    const pad = sites.find((item) => item.pads.some((entry) => entry.id === match.pad.id));
+    if (pad) setSelected(pad.id);
+    setReplayOf(match);
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) armReplay(replayProfileFor(match), true);
+  }, [launches, sites]);
   useEffect(() => {
     const tick = () => setNow(Date.now());
     tick();
@@ -122,6 +138,11 @@ export function GlobeExperience({
     return () => window.removeEventListener("resize", measure);
   }, [selected, next]);
 
+  const watch = (launch: LaunchSummary) => {
+    setReplayOf(launch);
+    if (!reduce) armReplay(replayProfileFor(launch), true);
+  };
+
   return (
     <div className="absolute inset-0">
       <GlobeCanvas
@@ -133,6 +154,7 @@ export function GlobeExperience({
         pulseId={pulseId}
         showOrbits={showOrbits}
         trackLaunch={tracked}
+        replayLaunch={reduce ? null : replayOf}
         onSelect={(id) => {
           setSelected(id || null);
           if (!id) setExpanded(null);
@@ -225,6 +247,9 @@ export function GlobeExperience({
               <Button size="sm" variant="ghost" onClick={() => setShowOrbits((value) => !value)}>
                 {showOrbits ? "Hide orbits" : "ISS / Starlink"}
               </Button>
+              <Button size="sm" variant="ghost" onClick={() => watch(next)}>
+                Watch replay
+              </Button>
             </div>
           </section>
         ) : null}
@@ -255,6 +280,11 @@ export function GlobeExperience({
               <Button size="sm" variant="ghost" onClick={() => setShowTrack((value) => !value)}>
                 {showTrack ? "Hide track" : "Show track"}
               </Button>
+              {siteNext ? (
+                <Button size="sm" variant="ghost" onClick={() => watch(siteNext)}>
+                  Watch replay
+                </Button>
+              ) : null}
               <Button size="sm" variant="ghost" onClick={() => setSelected(null)}>
                 Close
               </Button>
@@ -273,6 +303,17 @@ export function GlobeExperience({
           Unofficial. Not affiliated with SpaceX.
         </p>
       </div>
+      {replayOf ? (
+        <ReplayHud
+          launch={replayOf}
+          profile={replayProfileFor(replayOf)}
+          reduce={reduce}
+          onClose={() => {
+            stopReplay();
+            setReplayOf(null);
+          }}
+        />
+      ) : null}
       <div className="absolute inset-x-0 bottom-0 z-20">
         <Ticker launches={launches} />
       </div>

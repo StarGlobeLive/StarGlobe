@@ -1,4 +1,4 @@
-import { formatRelativeTimeline, formatWhen, isFlickrUrl, missionShortName, vehicleHue, youtubeId } from "@starglobe/data";
+import { formatRelativeTimeline, formatWhen, isFinished, isFlickrUrl, missionShortName, vehicleHue, youtubeId } from "@starglobe/data";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -77,8 +77,12 @@ async function LaunchBody({ params }: { params: Promise<{ slug: string }> }) {
         {launch.pad.locationName ? ` · ${launch.pad.locationName}` : ""} · {formatWhen(launch)}
       </p>
       <Countdown net={launch.net} precision={launch.netPrecision} className="mt-4" />
-      <div className="mt-4">
+      <div className="mt-4 flex flex-wrap items-center gap-3">
         <ShareBar launch={launch} />
+        <Link href={`/?replay=${launch.slug}`} className="rounded-full border border-cyan/30 px-3 py-2 text-sm text-cyan">
+          Watch replay
+        </Link>
+        <span className="text-xs text-mist">{isFinished(launch) ? "Replay" : "Simulated preview"} · Illustrative replay, approximate data</span>
       </div>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[1.4fr_0.8fr]">

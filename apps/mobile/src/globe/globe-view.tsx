@@ -1,9 +1,10 @@
 import { Canvas } from "@react-three/fiber";
-import type { LaunchSummary } from "@starglobe/data";
-import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { formatReplayClock, replayCaption, replayProfileFor, type LaunchSummary } from "@starglobe/data";
+import { Component, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { FallbackGlobe } from "./fallback-globe";
 import { useMobileLabels } from "./labels";
+import { armReplay, getReplaySnapshot, replayClock, seekReplay, stopReplay, subscribeReplay, type ReplaySpeed } from "./replay-clock";
 import { GlobeScene, type Spin } from "./scene";
 
 class GlobeBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
@@ -32,10 +33,21 @@ export function GlobeView({
   const [reduce, setReduce] = useState(false);
   const tracked = useMemo(() => launches.slice(0, 4), [launches]);
   const labels = useMobileLabels();
+  const selected = launches.find((launch) => launch.id === selectedId) ?? null;
+  const [watching, setWatching] = useState(false);
+  const profile = selected ? replayProfileFor(selected) : null;
 
   useEffect(() => {
-    if (Platform.OS !== "web" || typeof window === "undefined" || !window.matchMedia) return;
-    setReduce(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    if (Platform.OS === "web" && typeof window !== "undefined" && window.matchMedia) {
+      setReduce(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    }
+    let alive = true;
+    AccessibilityInfo.isReduceMotionEnabled().then((value) => {
+      if (alive && value) setReduce(true);
+    });
+    return () => {
+      alive = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -58,7 +70,7 @@ export function GlobeView({
             gl.setClearColor("#03060c");
           }}
         >
-          <GlobeScene launches={tracked} selectedId={selectedId} spin={spin} reduce={reduce} />
+          <GlobeScene launches={tracked} selectedId={selectedId} spin={spin} reduce={reduce} replayLaunch={watching && !reduce ? selected : null} />
         </Canvas>
         <View style={styles.zoom} pointerEvents="box-none">
           <Pressable
@@ -96,9 +108,83 @@ export function GlobeView({
             <Text style={[styles.pillText, label.hot && styles.pillHot]}>{label.name}</Text>
           </Pressable>
         ))}
+        {selected && !watching ? (
+          <Pressable
+            style={styles.watch}
+            onPress={() => {
+              if (!profile) return;
+              setWatching(true);
+              if (!reduce) armReplay(profile, true);
+            }}
+          >
+            <Text style={styles.watchText}>Watch replay</Text>
+          </Pressable>
+        ) : null}
+        {watching && selected && profile ? <MobileReplayHud launch={selected} reduce={reduce} onClose={() => { stopReplay(); setWatching(false); }} /> : null}
         <Text style={styles.caption}>Starship red · Falcon cyan · approximate tracks</Text>
       </View>
     </GlobeBoundary>
+  );
+}
+
+function MobileReplayHud({
+  launch,
+  reduce,
+  onClose,
+}: {
+  launch: LaunchSummary;
+  reduce: boolean;
+  onClose: () => void;
+}) {
+  const profile = replayProfileFor(launch);
+  const snap = useSyncExternalStore(subscribeReplay, getReplaySnapshot, getReplaySnapshot);
+  const accent = profile.accent === "red" ? "#ff3348" : "#7ef0ff";
+  const speeds: ReplaySpeed[] = [1, 5, 20];
+  return (
+    <View style={styles.hud}>
+      <Text style={styles.hudKicker}>{replayCaption(launch).toUpperCase()}</Text>
+      {reduce ? (
+        profile.events.map((event) => (
+          <Text key={event.id} style={styles.hudMeta}>
+            {formatReplayClock(event.tSec)} {event.callout}
+          </Text>
+        ))
+      ) : (
+        <>
+          <Text style={[styles.hudClock, { color: accent }]}>{formatReplayClock(snap.tSec)}</Text>
+          <Text style={styles.hudMeta}>
+            {snap.altKm.toFixed(0)} km · {Math.round(snap.speedKmh)} km/h · {Math.round(snap.speedMs)} m/s
+          </Text>
+          <Text style={[styles.hudMeta, { color: accent }]}>{snap.callout}</Text>
+          <View style={styles.hudRow}>
+            <Pressable
+              onPress={() => {
+                if (replayClock.tSec >= profile.durationSec) replayClock.tSec = 0;
+                replayClock.playing = !replayClock.playing;
+                seekReplay(profile, replayClock.tSec);
+              }}
+            >
+              <Text style={styles.watchText}>{snap.playing ? "Pause" : "Play"}</Text>
+            </Pressable>
+            {speeds.map((speed) => (
+              <Pressable
+                key={speed}
+                onPress={() => {
+                  replayClock.speed = speed;
+                  seekReplay(profile, replayClock.tSec);
+                }}
+              >
+                <Text style={[styles.watchText, snap.speed === speed && { color: "#03060c", backgroundColor: accent }]}>{speed}x</Text>
+              </Pressable>
+            ))}
+          </View>
+        </>
+      )}
+      <Text style={styles.hudMeta}>Illustrative replay, approximate data</Text>
+      <Pressable onPress={onClose}>
+        <Text style={styles.hudMeta}>Close</Text>
+      </Pressable>
+    </View>
   );
 }
 
@@ -136,4 +222,32 @@ const styles = StyleSheet.create({
   },
   pillText: { color: "#7ef0ff", fontSize: 12, letterSpacing: 0.6 },
   pillHot: { color: "#ff3348" },
+  watch: {
+    position: "absolute",
+    left: 12,
+    top: 12,
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: "rgba(7,17,29,0.72)",
+    borderWidth: 1,
+    borderColor: "rgba(126,240,255,0.45)",
+  },
+  watchText: { color: "#7ef0ff", fontSize: 13, paddingHorizontal: 8, paddingVertical: 6 },
+  hud: {
+    position: "absolute",
+    left: 8,
+    right: 8,
+    bottom: 28,
+    padding: 10,
+    borderRadius: 16,
+    backgroundColor: "rgba(7,17,29,0.82)",
+    borderWidth: 1,
+    borderColor: "rgba(126,240,255,0.35)",
+  },
+  hudKicker: { color: "#7ef0ff", fontSize: 10, letterSpacing: 1.5 },
+  hudClock: { fontSize: 22, marginTop: 2 },
+  hudMeta: { color: "#93b0c4", fontSize: 12, marginTop: 2 },
+  hudRow: { flexDirection: "row", gap: 8, marginTop: 6 },
 });

@@ -1,12 +1,13 @@
 "use client";
 
-import { approximateTrajectory, clusterSites, destinationPoint, shortSiteName, vehicleHue, type LaunchSummary, type TrackPoint } from "@starglobe/data";
+import { approximateTrajectory, clusterSites, destinationPoint, replayProfileFor, shortSiteName, vehicleHue, type LaunchSummary, type TrackPoint } from "@starglobe/data";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { publishLabels, type ScreenLabel } from "./label-bus";
 import { atmosFragment, atmosVertex, earthFragment, earthVertex, ribbonFragment, ribbonVertex, skyFragment, skyVertex, trailFragment, trailVertex } from "./shaders";
+import { ReplayVisual } from "./replay-visual";
 import type { SiteModel } from "./types";
 
 const ALT_EXAG = 5.4;
@@ -614,6 +615,7 @@ export function GlobeCanvas({
   showOrbits = false,
   trackLaunch,
   trackPoints = null,
+  replayLaunch = null,
   onSelect,
 }: {
   sites: SiteModel[];
@@ -625,6 +627,7 @@ export function GlobeCanvas({
   showOrbits?: boolean;
   trackLaunch: LaunchSummary | null;
   trackPoints?: TrackPoint[] | null;
+  replayLaunch?: LaunchSummary | null;
   onSelect: (id: string) => void;
 }) {
   const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -648,6 +651,7 @@ export function GlobeCanvas({
       <Markers sites={sites} tones={tones} selected={selected} pulseId={pulseId} onSelect={onSelect} />
       {shown.length ? <Corridor points={shown} color={color} replayKey={trackLaunch?.id ?? "track"} /> : null}
       {trackLaunch ? <WindowFan launch={trackLaunch} color={color} /> : null}
+      {replayLaunch ? <ReplayVisual launch={replayLaunch} profile={replayProfileFor(replayLaunch)} /> : null}
       {showOrbits ? <OrbitRings /> : null}
       <Rig focus={focus} sites={sites} tones={tones} selected={selected} expanded={expanded} reduce={reduce} stateMix={stateMix} />
     </Canvas>

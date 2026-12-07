@@ -5,6 +5,16 @@ export * from "./trajectory";
 export * from "./visibility";
 export * from "./schedule";
 export { clusterSites, shortSiteName } from "./clusters";
+export {
+  boosterProgress,
+  formatReplayClock,
+  replayCaption,
+  replayKind,
+  replayProfileFor,
+  sampleReplay,
+  trackPointAt,
+} from "./replay";
+export type { ReplayEvent, ReplayKeyframe, ReplayProfile, ReplayProfileId, ReplaySample } from "./replay";
 export type { ClusterSite, SiteCluster } from "./clusters";
 export * from "./records";
 export * from "./format";
