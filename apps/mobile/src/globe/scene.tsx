@@ -11,7 +11,8 @@ import {
   type TrackPoint,
 } from "@starglobe/data";
 import { publishReplay, replayClock } from "./replay-clock";
-import { publishMobileLabels } from "./labels";
+import { COUNTRY_LABELS, RIVER_LABELS, SEA_LABELS } from "./geo-labels";
+import { publishMobileLabels, type MobileLabel } from "./labels";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import * as THREE from "three";
@@ -21,7 +22,7 @@ import { atmosFragment, atmosVertex, earthFragment, earthVertex, skyFragment, sk
 const ALT = 4.6;
 const earthAsset = require("../../assets/textures/earth.jpg") as number;
 const topoAsset = require("../../assets/textures/topology.png") as number;
-const borderAsset = require("../../assets/textures/borders.png") as number;
+const geoAsset = require("../../assets/textures/geo.png") as number;
 const milkyAsset = require("../../assets/textures/milkyway.jpg") as number;
 
 export type Spin = {
@@ -31,8 +32,13 @@ export type Spin = {
   dragging: boolean;
   hold: boolean;
   holdUntil: number;
-  resumeAt: number;
+  lastTouch: number;
+  baseDist: number;
+  ready: boolean;
 };
+
+export const BASE_PITCH = 1.15;
+const lineUniform = { value: 0 };
 
 type PointerLike = {
   offsetX?: number;
@@ -83,9 +89,10 @@ function Earth() {
       uniforms: {
         uEarth: { value: blank },
         uTopo: { value: blank },
-        uBorders: { value: blank },
+        uGeo: { value: blank },
         uHasMap: { value: 0 },
         uTime: { value: 0 },
+        uLine: lineUniform,
       },
       vertexShader: earthVertex,
       fragmentShader: earthFragment,
@@ -95,12 +102,12 @@ function Earth() {
 
   useEffect(() => {
     let alive = true;
-    Promise.all([loadTexture(earthAsset, true), loadTexture(topoAsset, false), loadTexture(borderAsset, false)])
-      .then(([earth, topo, borders]) => {
+    Promise.all([loadTexture(earthAsset, true), loadTexture(topoAsset, false), loadTexture(geoAsset, false)])
+      .then(([earth, topo, geo]) => {
         if (!alive) return;
         material.uniforms.uEarth!.value = earth;
         material.uniforms.uTopo!.value = topo;
-        material.uniforms.uBorders!.value = borders;
+        material.uniforms.uGeo!.value = geo;
         material.uniforms.uHasMap!.value = 1;
       })
       .catch(() => {
@@ -117,7 +124,7 @@ function Earth() {
 
   return (
     <mesh material={material}>
-      <sphereGeometry args={[1, 48, 32]} />
+      <sphereGeometry args={[1, 72, 48]} />
     </mesh>
   );
 }
@@ -151,18 +158,20 @@ function Sky() {
       clearTimeout(timer);
     };
   }, [material]);
-  const stars = useMemo(() => {
-    const count = 480;
-    const positions = new Float32Array(count * 3);
-    for (let index = 0; index < count; index += 1) {
-      const radius = 12 + Math.random() * 6;
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
-      positions[index * 3] = radius * Math.sin(phi) * Math.cos(theta);
-      positions[index * 3 + 1] = radius * Math.cos(phi);
-      positions[index * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
-    }
-    return positions;
+  const [dim, bright] = useMemo(() => {
+    const make = (count: number) => {
+      const positions = new Float32Array(count * 3);
+      for (let index = 0; index < count; index += 1) {
+        const radius = 12 + Math.random() * 6;
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        positions[index * 3] = radius * Math.sin(phi) * Math.cos(theta);
+        positions[index * 3 + 1] = radius * Math.cos(phi);
+        positions[index * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
+      }
+      return positions;
+    };
+    return [make(1100), make(130)];
   }, []);
   return (
     <group>
@@ -171,9 +180,15 @@ function Sky() {
       </mesh>
       <points>
         <bufferGeometry>
-          <bufferAttribute attach="attributes-position" args={[stars, 3]} />
+          <bufferAttribute attach="attributes-position" args={[dim, 3]} />
         </bufferGeometry>
-        <pointsMaterial color="#d7f6ff" size={0.045} sizeAttenuation transparent opacity={0.85} depthWrite={false} />
+        <pointsMaterial color="#b9d8ee" size={1.5} sizeAttenuation={false} transparent opacity={0.7} depthWrite={false} />
+      </points>
+      <points>
+        <bufferGeometry>
+          <bufferAttribute attach="attributes-position" args={[bright, 3]} />
+        </bufferGeometry>
+        <pointsMaterial color="#eaf8ff" size={2.6} sizeAttenuation={false} transparent opacity={0.95} depthWrite={false} />
       </points>
     </group>
   );
@@ -194,8 +209,8 @@ function Atmosphere() {
     [],
   );
   return (
-    <mesh material={material} scale={1.035}>
-      <sphereGeometry args={[1, 40, 28]} />
+    <mesh material={material} scale={1.05}>
+      <sphereGeometry args={[1, 56, 40]} />
     </mesh>
   );
 }
@@ -274,7 +289,37 @@ function Trail({ points, color, animate }: { points: TrackPoint[]; color: string
   );
 }
 
-function Markers({ launches }: { launches: LaunchSummary[] }) {
+function PadMarker({ launch, spin }: { launch: LaunchSummary; spin: MutableRefObject<Spin> }) {
+  const inner = useRef<THREE.Group>(null);
+  const position = latLonToVec(launch.pad.latitude, launch.pad.longitude, 1.012);
+  const quaternion = useMemo(
+    () => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(position.x, position.y, position.z).normalize()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [launch.pad.latitude, launch.pad.longitude],
+  );
+  const color = vehicleHue(launch.vehicle.family) === "red" ? "#ff3355" : "#7ef0ff";
+  useFrame(() => {
+    const state = spin.current;
+    const scale = Math.max(0.55, Math.min(1.9, state.dist / Math.max(1, state.baseDist || 3.5)));
+    inner.current?.scale.setScalar(scale * 0.9);
+  });
+  return (
+    <group position={[position.x, position.y, position.z]} quaternion={quaternion}>
+      <group ref={inner}>
+        <mesh>
+          <sphereGeometry args={[0.014, 12, 12]} />
+          <meshBasicMaterial color={color} toneMapped={false} />
+        </mesh>
+        <mesh rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.03, 0.0016, 6, 28]} />
+          <meshBasicMaterial color={color} transparent opacity={0.9} toneMapped={false} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+function Markers({ launches, spin }: { launches: LaunchSummary[]; spin: MutableRefObject<Spin> }) {
   const pads = useMemo(() => {
     const map = new Map<number, LaunchSummary>();
     for (const launch of launches) {
@@ -285,26 +330,9 @@ function Markers({ launches }: { launches: LaunchSummary[] }) {
   }, [launches]);
   return (
     <group>
-      {pads.map((launch) => {
-        const position = latLonToVec(launch.pad.latitude, launch.pad.longitude, 1.012);
-        const quaternion = new THREE.Quaternion().setFromUnitVectors(
-          new THREE.Vector3(0, 1, 0),
-          new THREE.Vector3(position.x, position.y, position.z).normalize(),
-        );
-        const color = vehicleHue(launch.vehicle.family) === "red" ? "#ff3355" : "#7ef0ff";
-        return (
-          <group key={launch.pad.id} position={[position.x, position.y, position.z]} quaternion={quaternion}>
-            <mesh>
-              <sphereGeometry args={[0.014, 12, 12]} />
-              <meshBasicMaterial color={color} toneMapped={false} />
-            </mesh>
-            <mesh rotation={[Math.PI / 2, 0, 0]}>
-              <torusGeometry args={[0.03, 0.0016, 6, 28]} />
-              <meshBasicMaterial color={color} transparent opacity={0.9} toneMapped={false} />
-            </mesh>
-          </group>
-        );
-      })}
+      {pads.map((launch) => (
+        <PadMarker key={launch.pad.id} launch={launch} spin={spin} />
+      ))}
     </group>
   );
 }
@@ -373,6 +401,40 @@ function corridorOf(points: TrackPoint[]) {
   return early.length >= 6 ? early : points.slice(0, 48);
 }
 
+type LabelSeed = { id: string; text: string; kind: MobileLabel["kind"]; rank: number; priority: number; u: THREE.Vector3 };
+
+function seedLabels(): LabelSeed[] {
+  const seeds: LabelSeed[] = [];
+  const unit = (lat: number, lon: number) => {
+    const v = latLonToVec(lat, lon, 1);
+    return new THREE.Vector3(v.x, v.y, v.z);
+  };
+  for (const [text, lat, lon, kind, rank] of SEA_LABELS) {
+    seeds.push({ id: `s:${text}`, text, kind: "sea", rank: kind === 0 ? 0 : Math.max(1, rank), priority: kind === 0 ? 1 : 3 + rank, u: unit(lat, lon) });
+  }
+  for (const [text, lat, lon, rank] of COUNTRY_LABELS) {
+    seeds.push({ id: `c:${text}`, text, kind: "country", rank, priority: 1.5 + rank, u: unit(lat, lon) });
+  }
+  for (const [text, lat, lon, rank] of RIVER_LABELS) {
+    seeds.push({ id: `r:${text}`, text, kind: "river", rank, priority: 6 + rank, u: unit(lat, lon) });
+  }
+  return seeds;
+}
+
+function allowed(seed: LabelSeed, z: number) {
+  if (seed.kind === "country") {
+    const max = z > 0.8 ? 1 : z > 0.6 ? 2 : z > 0.45 ? 3 : z > 0.33 ? 4 : 5;
+    return seed.rank <= max;
+  }
+  if (seed.kind === "sea") {
+    if (seed.rank === 0) return z > 0.3;
+    const max = z > 0.85 ? 0 : z > 0.6 ? 1 : z > 0.4 ? 2 : 3;
+    return seed.rank <= max;
+  }
+  const max = z > 0.8 ? 0 : z > 0.62 ? 1 : z > 0.48 ? 2 : z > 0.36 ? 3 : 5;
+  return seed.rank <= max;
+}
+
 function Rig({
   spin,
   focus,
@@ -385,6 +447,7 @@ function Rig({
   launches: LaunchSummary[];
 }) {
   const { camera, size } = useThree();
+  const seeds = useMemo(seedLabels, []);
   const pads = useMemo(() => {
     const sites = launches
       .filter((launch) => Number.isFinite(launch.pad.latitude) && Number.isFinite(launch.pad.longitude))
@@ -407,56 +470,112 @@ function Rig({
   const stamp = useRef(0);
   useFrame((_, delta) => {
     const state = spin.current;
-    if (!focus) lastKey.current = "";
-    const step = 1 - Math.pow(0.04, delta);
+    const cam = camera as THREE.PerspectiveCamera;
+    const tanV = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    const aspect = size.width / Math.max(1, size.height);
+    // Fit the whole globe with ~9% margin on each side (portrait fits the width).
+    const base = Math.sqrt(1 + 1 / Math.pow(0.82 * tanV * Math.min(1, aspect), 2));
+    state.baseDist = base;
+    if (!state.ready) {
+      state.dist = base;
+      state.ready = true;
+    }
     const now = Date.now();
     if (focus && focusKey !== lastKey.current) {
       lastKey.current = focusKey;
-      state.holdUntil = now + 2200;
+      state.holdUntil = now + 1800;
       state.hold = true;
+      state.lastTouch = now;
     }
+    if (!focus) lastKey.current = "";
+    const step = 1 - Math.pow(0.04, delta);
     if (state.dragging) {
       state.hold = false;
+      state.lastTouch = now;
     } else if (focus && state.hold && now < state.holdUntil) {
       const target = viewAngles(focus.lat, focus.lon);
       state.yaw = lerpAngle(state.yaw, target.yaw, step);
       state.pitch += (target.pitch - state.pitch) * step;
-    } else if (now >= state.resumeAt && !reduce) {
+    } else if (now - state.lastTouch > 2000) {
+      // Idle: glide back to the base view and keep turning.
       state.hold = false;
-      state.yaw += delta * 0.1;
+      const back = 1 - Math.pow(0.18, delta);
+      state.dist += (base - state.dist) * back;
+      state.pitch += (BASE_PITCH - state.pitch) * back;
+      if (!reduce) state.yaw -= delta * 0.12;
     }
+    state.dist = Math.max(1.9, Math.min(base * 1.12, state.dist));
     const dist = state.dist;
     const pitch = Math.max(0.34, Math.min(2.2, state.pitch));
     state.pitch = pitch;
     camera.position.set(dist * Math.sin(pitch) * Math.sin(state.yaw), dist * Math.cos(pitch), dist * Math.sin(pitch) * Math.cos(state.yaw));
     camera.lookAt(0, 0, 0);
+    const zoom = dist / base;
+    lineUniform.value = Math.max(0, Math.min(1, (1 - zoom) / 0.6));
     stamp.current += delta;
-    if (stamp.current < 0.14) return;
+    if (stamp.current < 0.1) return;
     stamp.current = 0;
-    const close = dist < 2.05;
-    const labels = pads.flatMap((cluster) => {
+
+    const cx = camera.position.x / dist;
+    const cy = camera.position.y / dist;
+    const cz = camera.position.z / dist;
+    const horizon = 1 / dist;
+    const fontScale = 1 + Math.max(0, 1 - zoom) * 0.45;
+    const candidates: { label: MobileLabel; priority: number; w: number; h: number }[] = [];
+    const project = (u: THREE.Vector3, lift: number) => {
+      const facing = u.x * cx + u.y * cy + u.z * cz;
+      const margin = facing - horizon - 0.1;
+      if (margin <= 0) return null;
+      const point = new THREE.Vector3(u.x * lift, u.y * lift, u.z * lift).project(camera);
+      return { x: (point.x * 0.5 + 0.5) * size.width, y: (-point.y * 0.5 + 0.5) * size.height, opacity: Math.min(1, margin / 0.22) };
+    };
+    const close = zoom < 0.4;
+    for (const cluster of pads) {
       const rows = close && cluster.members.length > 1 ? cluster.members : [{ id: cluster.id, name: cluster.label, latitude: cluster.latitude, longitude: cluster.longitude, hot: cluster.members.some((member) => member.hot) }];
-      return rows.map((member, index) => {
-        const world = latLonToVec(member.latitude, member.longitude, 1.02);
-        const length = Math.hypot(world.x, world.y, world.z) || 1;
-        const vx = camera.position.x - world.x;
-        const vy = camera.position.y - world.y;
-        const vz = camera.position.z - world.z;
-        const vlen = Math.hypot(vx, vy, vz) || 1;
-        const facing = (world.x / length) * (vx / vlen) + (world.y / length) * (vy / vlen) + (world.z / length) * (vz / vlen);
-        const projected = new THREE.Vector3(world.x, world.y, world.z).project(camera);
-        const opacity = facing > 0.12 ? Math.min(1, (facing - 0.12) / 0.28) : 0;
-        return {
-          id: member.id,
-          name: rows.length > 1 ? shortSiteName(member.name) : cluster.label,
-          x: (projected.x * 0.5 + 0.5) * size.width,
-          y: (-projected.y * 0.5 + 0.5) * size.height + (index - (rows.length - 1) / 2) * 22,
-          opacity,
-          hot: member.hot,
-        };
+      rows.forEach((member, index) => {
+        const world = latLonToVec(member.latitude, member.longitude, 1);
+        const hit = project(new THREE.Vector3(world.x, world.y, world.z), 1.012);
+        if (!hit) return;
+        const raw = rows.length > 1 ? shortSiteName(member.name) : cluster.label;
+        const text = (raw.split(",")[0] ?? raw).trim();
+        const fontSize = 9 * fontScale;
+        candidates.push({
+          label: { id: `p:${member.id}`, text, kind: "site", x: hit.x + 8, y: hit.y + (index - (rows.length - 1) / 2) * 12, opacity: hit.opacity, size: fontSize, hot: member.hot },
+          priority: 0,
+          w: text.length * fontSize * 0.62 + 12,
+          h: fontSize * 1.5,
+        });
       });
-    });
-    publishMobileLabels(labels);
+    }
+    for (const seed of seeds) {
+      if (!allowed(seed, zoom)) continue;
+      const hit = project(seed.u, 1.004);
+      if (!hit) continue;
+      const fontSize = (seed.kind === "country" ? 8.5 : seed.kind === "river" ? 8 : 9.5) * fontScale;
+      const width = seed.text.length * fontSize * (seed.kind === "country" ? 0.78 : 0.56);
+      candidates.push({
+        label: { id: seed.id, text: seed.text, kind: seed.kind, x: hit.x, y: hit.y, opacity: hit.opacity, size: fontSize, hot: false },
+        priority: seed.priority,
+        w: width,
+        h: fontSize * 1.6,
+      });
+    }
+    candidates.sort((a, b) => a.priority - b.priority);
+    const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
+    const out: MobileLabel[] = [];
+    for (const item of candidates) {
+      const centered = item.label.kind !== "site";
+      const x0 = centered ? item.label.x - item.w / 2 : item.label.x - 8;
+      const x1 = x0 + item.w;
+      const y0 = item.label.y - item.h / 2;
+      const y1 = y0 + item.h;
+      if (x1 < 0 || x0 > size.width || y1 < 0 || y0 > size.height) continue;
+      if (placed.some((box) => x0 < box.x1 + 3 && x1 > box.x0 - 3 && y0 < box.y1 + 2 && y1 > box.y0 - 2)) continue;
+      placed.push({ x0, x1, y0, y1 });
+      out.push(item.label);
+      if (out.length >= 48) break;
+    }
+    publishMobileLabels(out);
   });
   return null;
 }
@@ -464,12 +583,14 @@ function Rig({
 export function GlobeScene({
   launches,
   selectedId,
+  focusId,
   spin,
   reduce,
   replayLaunch = null,
 }: {
   launches: LaunchSummary[];
   selectedId: string | null;
+  focusId: string | null;
   spin: MutableRefObject<Spin>;
   reduce: boolean;
   replayLaunch?: LaunchSummary | null;
@@ -492,17 +613,18 @@ export function GlobeScene({
     }));
   }, [launches, selectedId]);
   const focus = useMemo(() => {
-    const launch = launches.find((item) => item.id === selectedId) ?? launches[0];
+    const launch = focusId ? launches.find((item) => item.id === focusId) : null;
     if (!launch) return null;
     return { lat: launch.pad.latitude, lon: launch.pad.longitude };
-  }, [launches, selectedId]);
+  }, [launches, focusId]);
   const last = useRef<{ x: number; y: number } | null>(null);
+  const { camera: dragCamera, size: dragSize } = useThree();
   return (
     <>
       <Sky />
       <Earth />
       <Atmosphere />
-      <Markers launches={launches} />
+      <Markers launches={launches} spin={spin} />
       {tracks.map((track) => (
         <Trail key={track.id} points={track.points} color={track.color} animate={!reduce && track.id === (selectedId ?? tracks[0]?.id)} />
       ))}
@@ -512,28 +634,33 @@ export function GlobeScene({
         onPointerDown={(event) => {
           event.stopPropagation();
           spin.current.dragging = true;
+          spin.current.lastTouch = Date.now();
           last.current = pointer(event);
         }}
         onPointerMove={(event) => {
           if (!spin.current.dragging || !last.current) return;
           const next = pointer(event);
-          spin.current.yaw -= (next.x - last.current.x) * 0.008;
-          spin.current.pitch += (next.y - last.current.y) * 0.006;
+          // Radians of globe rotation per screen pixel at the front surface; the globe follows the finger.
+          const fov = (dragCamera as THREE.PerspectiveCamera).fov;
+          const perPx = (2 * Math.max(0.2, spin.current.dist - 1) * Math.tan(THREE.MathUtils.degToRad(fov / 2))) / Math.max(1, dragSize.height);
+          spin.current.yaw -= (next.x - last.current.x) * perPx;
+          spin.current.pitch -= (next.y - last.current.y) * perPx;
+          spin.current.lastTouch = Date.now();
           last.current = next;
         }}
         onPointerUp={() => {
           spin.current.dragging = false;
-          spin.current.resumeAt = Date.now() + 3500;
+          spin.current.lastTouch = Date.now();
           last.current = null;
         }}
         onPointerLeave={() => {
           spin.current.dragging = false;
-          spin.current.resumeAt = Date.now() + 3500;
+          spin.current.lastTouch = Date.now();
           last.current = null;
         }}
       >
-        <sphereGeometry args={[1.2, 16, 12]} />
-        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+        <sphereGeometry args={[10, 12, 8]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} side={THREE.BackSide} />
       </mesh>
     </>
   );

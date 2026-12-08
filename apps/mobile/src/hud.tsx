@@ -25,19 +25,18 @@ export function CountdownPill({ launch, top, onPress }: { launch: LaunchSummary 
   const now = useNow();
   if (!launch) return null;
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Open the next launch"
-      onPress={onPress}
-      style={[styles.pill, { top: top + 6 }]}
-      hitSlop={8}
-    >
-      <View style={styles.pillDot} />
-      <Text numberOfLines={1} style={styles.pillName}>
-        {missionShortName(launch.name)}
-      </Text>
-      <Text style={styles.pillTime}>{countdownText(launch, now)}</Text>
-    </Pressable>
+    // Right padding keeps Expo Go's floating gear button (top-right) clear of the pill.
+    <View style={[styles.pillWrap, { top: top + 6 }]} pointerEvents="box-none">
+      <Pressable accessibilityRole="button" accessibilityLabel="Open the next launch" onPress={onPress} style={styles.pill} hitSlop={8}>
+        <View style={styles.pillDot} />
+        <Text numberOfLines={1} style={styles.pillName}>
+          {missionShortName(launch.name)}
+        </Text>
+        <Text numberOfLines={1} style={styles.pillTime}>
+          {countdownText(launch, now)}
+        </Text>
+      </Pressable>
+    </View>
   );
 }
 
@@ -185,11 +184,9 @@ export const hudStyles = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
+  pillWrap: { position: "absolute", left: 16, right: 84, alignItems: "center", zIndex: 50 },
   pill: {
-    position: "absolute",
-    alignSelf: "center",
-    left: 70,
-    right: 70,
+    maxWidth: "100%",
     height: 30,
     flexDirection: "row",
     alignItems: "center",
@@ -200,11 +197,10 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(38,5,12,0.74)",
     borderWidth: 1,
     borderColor: "rgba(255,51,85,0.7)",
-    zIndex: 50,
   },
   pillDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#ff3355" },
   pillName: { color: "#ff6b84", fontSize: 11, letterSpacing: 0.4, flexShrink: 1 },
-  pillTime: { color: "#ff3355", fontSize: 12, fontFamily: MONO, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  pillTime: { color: "#ff3355", flexShrink: 0, fontSize: 12, fontFamily: MONO, fontWeight: "700", fontVariant: ["tabular-nums"] },
   tabBar: {
     position: "absolute",
     left: 14,

@@ -3,9 +3,9 @@ import { fallbackUpcoming } from "@starglobe/data/fallback";
 import { starshipRegistrySnapshot } from "@starglobe/data/registry";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { CountdownPill, GlassTabBar, GlidePanel, hudStyles, NextPanel, TAB_BAR_HEIGHT, type TabId } from "./src/hud";
+import { CountdownPill, GlassTabBar, GlidePanel, hudStyles, NextPanel, TAB_BAR_HEIGHT, useNow, type TabId } from "./src/hud";
 import { getInsets } from "./src/insets";
 import { AlertsPanel } from "./src/alerts-panel";
 import { FallbackGlobe } from "./src/globe/fallback-globe";
@@ -32,6 +32,7 @@ const TITLES: Record<TabId, string> = { next: "NEXT LAUNCH", launches: "LAUNCHES
 type GlobeSlotProps = {
   launches: LaunchSummary[];
   selectedId: string | null;
+  focusId: string | null;
   width: number;
   height: number;
   topInset: number;
@@ -87,10 +88,19 @@ export default function App() {
     () => safeLaunches.filter((launch) => isUpcoming(launch)).slice().sort((a, b) => Date.parse(a.net) - Date.parse(b.net)),
     [safeLaunches],
   );
+  // The pill always follows the soonest upcoming launch, never a selection. Launches seen in any
+  // feed update are remembered so a thinner refresh can't swap it for a far-future placeholder.
+  const seen = useRef(new Map<string, LaunchSummary>());
+  const minute = Math.floor(useNow(30000) / 30000);
   const nextLaunch = useMemo(() => {
-    const precise = upcoming.find((launch) => launch.netPrecision === "SEC" || launch.netPrecision === "MIN" || launch.netPrecision === "HR");
-    return precise ?? upcoming[0] ?? safeLaunches[0] ?? null;
-  }, [safeLaunches, upcoming]);
+    for (const launch of fallbackUpcoming) if (!seen.current.has(launch.id)) seen.current.set(launch.id, launch);
+    for (const launch of safeLaunches) seen.current.set(launch.id, launch);
+    const now = Date.now();
+    const ahead = [...seen.current.values()].filter((launch) => isUpcoming(launch, now)).sort((a, b) => Date.parse(a.net) - Date.parse(b.net));
+    const precise = ahead.find((launch) => launch.netPrecision === "SEC" || launch.netPrecision === "MIN" || launch.netPrecision === "HR");
+    return precise ?? ahead[0] ?? null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [safeLaunches, minute]);
   const globeLaunches = useMemo(() => {
     const pool = upcoming.length ? upcoming : safeLaunches.slice(0, 6);
     const next = pool.slice(0, 5);
@@ -115,6 +125,7 @@ export default function App() {
         <GlobeSlot
           launches={globeLaunches}
           selectedId={activeId}
+          focusId={selectedId}
           width={width}
           height={height}
           topInset={insets.top}

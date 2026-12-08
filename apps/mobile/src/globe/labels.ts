@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
 
+export type LabelKind = "site" | "country" | "sea" | "river";
+
 export interface MobileLabel {
   id: string;
-  name: string;
+  text: string;
+  kind: LabelKind;
   x: number;
   y: number;
   opacity: number;
+  size: number;
   hot: boolean;
 }
 

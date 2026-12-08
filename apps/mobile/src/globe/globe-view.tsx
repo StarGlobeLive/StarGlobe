@@ -1,11 +1,11 @@
 import { Canvas } from "@react-three/fiber";
 import { formatReplayClock, replayCaption, replayProfileFor, type LaunchSummary } from "@starglobe/data";
-import { Component, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Component, memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { FallbackGlobe } from "./fallback-globe";
 import { useMobileLabels } from "./labels";
 import { armReplay, getReplaySnapshot, replayClock, seekReplay, stopReplay, subscribeReplay, type ReplaySpeed } from "./replay-clock";
-import { GlobeScene, type Spin } from "./scene";
+import { BASE_PITCH, GlobeScene, type Spin } from "./scene";
 
 class GlobeBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -22,6 +22,7 @@ class GlobeBoundary extends Component<{ children: ReactNode; fallback: ReactNode
 export function GlobeView({
   launches,
   selectedId,
+  focusId,
   width,
   height,
   topInset,
@@ -31,6 +32,7 @@ export function GlobeView({
 }: {
   launches: LaunchSummary[];
   selectedId: string | null;
+  focusId: string | null;
   width: number;
   height: number;
   topInset: number;
@@ -38,11 +40,10 @@ export function GlobeView({
   watching: boolean;
   onWatchingChange: (value: boolean) => void;
 }) {
-  const spin = useRef<Spin>({ yaw: 0.4, pitch: 1.15, dist: 3.55, dragging: false, hold: false, holdUntil: 0, resumeAt: 0 });
+  const spin = useRef<Spin>({ yaw: 0.4, pitch: BASE_PITCH, dist: 7, dragging: false, hold: false, holdUntil: 0, lastTouch: 0, baseDist: 7, ready: false });
   const [failed, setFailed] = useState(false);
   const [reduce, setReduce] = useState(false);
   const tracked = useMemo(() => launches.slice(0, 4), [launches]);
-  const labels = useMobileLabels();
   const selected = launches.find((launch) => launch.id === selectedId) ?? null;
   const profile = selected ? replayProfileFor(selected) : null;
 
@@ -71,6 +72,12 @@ export function GlobeView({
     return () => clearTimeout(timer);
   }, []);
 
+  const zoomBy = (factor: number) => {
+    const state = spin.current;
+    state.dist = Math.max(1.9, Math.min(state.baseDist * 1.12, state.dist * factor));
+    state.lastTouch = Date.now();
+  };
+
   if (failed) return <FallbackGlobe launches={tracked} height={height} />;
 
   return (
@@ -78,55 +85,54 @@ export function GlobeView({
       <View style={[styles.stage, { width, height }]}>
         <Canvas
           style={{ flex: 1 }}
-          camera={{ position: [0.2, 0.42, 3.9], fov: 38, near: 0.01, far: 60 }}
+          camera={{ position: [0.2, 3, 6.5], fov: 38, near: 0.05, far: 60 }}
           gl={{ antialias: Platform.OS === "web", alpha: false, powerPreference: "high-performance" }}
           onCreated={({ gl }) => {
             gl.setClearColor("#03060c");
           }}
         >
-          <GlobeScene launches={tracked} selectedId={selectedId} spin={spin} reduce={reduce} replayLaunch={watching && !reduce ? selected : null} />
+          <GlobeScene launches={tracked} selectedId={selectedId} focusId={focusId} spin={spin} reduce={reduce} replayLaunch={watching && !reduce ? selected : null} />
         </Canvas>
         <View style={[styles.zoom, { top: topInset + 52 }]} pointerEvents="box-none">
-          <Pressable
-            accessibilityLabel="Zoom in"
-            onPress={() => {
-              spin.current.dist = Math.max(1.5, spin.current.dist - 0.28);
-            }}
-            style={styles.zoomButton}
-          >
+          <Pressable accessibilityLabel="Zoom in" onPress={() => zoomBy(0.72)} style={styles.zoomButton}>
             <Text style={styles.zoomText}>+</Text>
           </Pressable>
-          <Pressable
-            accessibilityLabel="Zoom out"
-            onPress={() => {
-              spin.current.dist = Math.min(4.6, spin.current.dist + 0.28);
-            }}
-            style={styles.zoomButton}
-          >
+          <Pressable accessibilityLabel="Zoom out" onPress={() => zoomBy(1.4)} style={styles.zoomButton}>
             <Text style={styles.zoomText}>−</Text>
           </Pressable>
         </View>
-        {labels.map((label) => (
-          <Pressable
-            key={label.id}
-            style={[
-              styles.pill,
-              {
-                left: Math.max(8, Math.min(label.x, width - 120)),
-                top: Math.max(topInset + 48, Math.min(label.y, height - bottomInset - 60)),
-                opacity: label.opacity,
-              },
-            ]}
-            pointerEvents={label.opacity < 0.35 ? "none" : "auto"}
-          >
-            <Text style={[styles.pillText, label.hot && styles.pillHot]}>{label.name}</Text>
-          </Pressable>
-        ))}
+        <LabelLayer />
         {watching && selected && profile ? <MobileReplayHud launch={selected} reduce={reduce} bottom={bottomInset} onClose={() => { stopReplay(); onWatchingChange(false); }} /> : null}
       </View>
     </GlobeBoundary>
   );
 }
+
+const LabelLayer = memo(function LabelLayer() {
+  const labels = useMobileLabels();
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      {labels.map((label) => {
+        if (label.kind === "site") {
+          return (
+            <View key={label.id} style={[styles.site, { left: label.x - 8, top: label.y - label.size, opacity: label.opacity }]}>
+              <View style={[styles.siteDot, label.hot && styles.siteDotHot]} />
+              <Text style={[styles.siteText, label.hot && styles.siteTextHot, { fontSize: label.size }]}>{label.text.toUpperCase()}</Text>
+            </View>
+          );
+        }
+        const style = label.kind === "country" ? styles.country : label.kind === "sea" ? styles.sea : styles.river;
+        return (
+          <View key={label.id} style={[styles.floating, { left: label.x - 90, top: label.y - label.size, opacity: label.opacity * (label.kind === "country" ? 0.82 : 0.9) }]}>
+            <Text numberOfLines={1} style={[style, { fontSize: label.size }]}>
+              {label.kind === "country" ? label.text.toUpperCase() : label.text}
+            </Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+});
 
 function MobileReplayHud({
   launch,
@@ -209,7 +215,7 @@ function MobileReplayHud({
 
 const styles = StyleSheet.create({
   stage: { overflow: "hidden", backgroundColor: "#03060c" },
-  zoom: { position: "absolute", right: 12, gap: 8 },
+  zoom: { position: "absolute", left: 14, gap: 8 },
   zoomButton: {
     width: 36,
     height: 36,
@@ -229,18 +235,42 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 0.3,
   },
-  pill: {
-    position: "absolute",
-    minHeight: 44,
-    justifyContent: "center",
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    backgroundColor: "rgba(7,17,29,0.72)",
-    borderWidth: 1,
-    borderColor: "rgba(126,240,255,0.45)",
+  floating: { position: "absolute", width: 180, alignItems: "center" },
+  country: {
+    color: "rgba(226,243,252,0.86)",
+    letterSpacing: 1.3,
+    fontWeight: "500",
+    textShadowColor: "rgba(0,6,14,0.9)",
+    textShadowRadius: 3,
+    textShadowOffset: { width: 0, height: 0 },
   },
-  pillText: { color: "#7ef0ff", fontSize: 12, letterSpacing: 0.6 },
-  pillHot: { color: "#ff3348" },
+  sea: {
+    color: "#8fd6ff",
+    fontStyle: "italic",
+    letterSpacing: 0.6,
+    textShadowColor: "rgba(0,6,14,0.9)",
+    textShadowRadius: 3,
+    textShadowOffset: { width: 0, height: 0 },
+  },
+  river: {
+    color: "#9be4ff",
+    fontStyle: "italic",
+    letterSpacing: 0.3,
+    textShadowColor: "rgba(0,6,14,0.9)",
+    textShadowRadius: 3,
+    textShadowOffset: { width: 0, height: 0 },
+  },
+  site: { position: "absolute", flexDirection: "row", alignItems: "center", gap: 4 },
+  siteDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: "#7ef0ff" },
+  siteDotHot: { backgroundColor: "#ff3355" },
+  siteText: {
+    color: "#bff6ff",
+    letterSpacing: 0.8,
+    textShadowColor: "rgba(0,6,14,0.95)",
+    textShadowRadius: 3,
+    textShadowOffset: { width: 0, height: 0 },
+  },
+  siteTextHot: { color: "#ff8a9c" },
   watch: {
     position: "absolute",
     left: 12,
