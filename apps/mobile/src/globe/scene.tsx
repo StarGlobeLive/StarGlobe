@@ -11,18 +11,20 @@ import {
   type TrackPoint,
 } from "@starglobe/data";
 import { publishReplay, replayClock } from "./replay-clock";
-import { COUNTRY_LABELS, RIVER_LABELS, SEA_LABELS } from "./geo-labels";
-import { publishMobileLabels, type MobileLabel } from "./labels";
+import { GeoLabels } from "./glyph-labels";
+import { moonDir, sunDir, updateSun } from "./sun";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import * as THREE from "three";
 import { decimateTrack, latLonToVec, lerpAngle, viewAngles } from "./math";
-import { atmosFragment, atmosVertex, earthFragment, earthVertex, skyFragment, skyVertex, trailFragment, trailVertex } from "./shaders";
+import { atmosFragment, atmosVertex, billVertex, earthFragment, earthVertex, moonFragment, skyFragment, skyVertex, sunGlowFragment, trailFragment, trailVertex } from "./shaders";
 
 const ALT = 4.6;
 const earthAsset = require("../../assets/textures/earth.jpg") as number;
 const topoAsset = require("../../assets/textures/topology.png") as number;
 const geoAsset = require("../../assets/textures/geo.png") as number;
+const lightsAsset = require("../../assets/textures/lights.png") as number;
+const cloudsAsset = require("../../assets/textures/clouds.jpg") as number;
 const milkyAsset = require("../../assets/textures/milkyway.jpg") as number;
 
 export type Spin = {
@@ -39,6 +41,7 @@ export type Spin = {
 
 export const BASE_PITCH = 1.15;
 const lineUniform = { value: 0 };
+const sunUniform = { value: sunDir };
 
 type PointerLike = {
   offsetX?: number;
@@ -90,6 +93,9 @@ function Earth() {
         uEarth: { value: blank },
         uTopo: { value: blank },
         uGeo: { value: blank },
+        uLights: { value: blank },
+        uClouds: { value: blank },
+        uSun: sunUniform,
         uHasMap: { value: 0 },
         uTime: { value: 0 },
         uLine: lineUniform,
@@ -102,12 +108,16 @@ function Earth() {
 
   useEffect(() => {
     let alive = true;
-    Promise.all([loadTexture(earthAsset, true), loadTexture(topoAsset, false), loadTexture(geoAsset, false)])
-      .then(([earth, topo, geo]) => {
+    Promise.all([loadTexture(earthAsset, true), loadTexture(topoAsset, false), loadTexture(geoAsset, false), loadTexture(lightsAsset, false), loadTexture(cloudsAsset, false)])
+      .then(([earth, topo, geo, lights, clouds]) => {
         if (!alive) return;
         material.uniforms.uEarth!.value = earth;
         material.uniforms.uTopo!.value = topo;
         material.uniforms.uGeo!.value = geo;
+        material.uniforms.uLights!.value = lights;
+        clouds.wrapS = THREE.RepeatWrapping;
+        clouds.needsUpdate = true;
+        material.uniforms.uClouds!.value = clouds;
         material.uniforms.uHasMap!.value = 1;
       })
       .catch(() => {
@@ -198,6 +208,7 @@ function Atmosphere() {
   const material = useMemo(
     () =>
       new THREE.ShaderMaterial({
+        uniforms: { uSun: sunUniform },
         vertexShader: atmosVertex,
         fragmentShader: atmosFragment,
         transparent: true,
@@ -212,6 +223,68 @@ function Atmosphere() {
     <mesh material={material} scale={1.05}>
       <sphereGeometry args={[1, 56, 40]} />
     </mesh>
+  );
+}
+
+function useBillboard(fragment: string, extra: Record<string, THREE.IUniform>, blending: THREE.Blending, depthTest: boolean) {
+  return useMemo(() => {
+    const material = new THREE.ShaderMaterial({
+      uniforms: { uCenter: { value: new THREE.Vector3() }, uView: { value: new THREE.Vector2(390, 844) }, uSize: { value: 100 }, uColor: { value: new THREE.Color(1, 0.86, 0.55) }, uIntensity: { value: 1 }, ...extra },
+      vertexShader: billVertex,
+      fragmentShader: fragment,
+      transparent: true,
+      depthWrite: false,
+      depthTest,
+      blending,
+      toneMapped: false,
+    });
+    const geometry = new THREE.PlaneGeometry(2, 2);
+    return { material, geometry };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+}
+
+/** Sun bloom, subsolar marker and Moon: additive billboards in the true directions (no post-processing). */
+function SunBodies({ spin }: { spin: MutableRefObject<Spin> }) {
+  const { camera, size } = useThree();
+  const far = useBillboard(sunGlowFragment, {}, THREE.AdditiveBlending, true);
+  const mark = useBillboard(sunGlowFragment, {}, THREE.AdditiveBlending, false);
+  const moon = useBillboard(moonFragment, { uSunView: { value: new THREE.Vector3(0, 0, 1) } }, THREE.NormalBlending, true);
+  const tmp = useMemo(() => new THREE.Vector3(), []);
+  useFrame(() => {
+    const state = spin.current;
+    if (!state.ready) return;
+    const cam = camera as THREE.PerspectiveCamera;
+    const dist = Math.max(1.2, state.dist);
+    const cx = cam.position.x / dist;
+    const cy = cam.position.y / dist;
+    const cz = cam.position.z / dist;
+    const horizon = 1 / dist;
+    const zoom = dist / Math.max(1, state.baseDist);
+    const view = far.material.uniforms.uView!.value as THREE.Vector2;
+    view.set(size.width, size.height);
+    (mark.material.uniforms.uView!.value as THREE.Vector2).copy(view);
+    (moon.material.uniforms.uView!.value as THREE.Vector2).copy(view);
+    (far.material.uniforms.uCenter!.value as THREE.Vector3).copy(sunDir).multiplyScalar(16);
+    far.material.uniforms.uSize!.value = 420;
+    far.material.uniforms.uIntensity!.value = 0.95;
+    (mark.material.uniforms.uCenter!.value as THREE.Vector3).copy(sunDir).multiplyScalar(1.012);
+    mark.material.uniforms.uSize!.value = 54 / Math.max(0.7, Math.min(1.3, zoom));
+    const facing = sunDir.x * cx + sunDir.y * cy + sunDir.z * cz;
+    mark.material.uniforms.uIntensity!.value = Math.max(0, Math.min(1, (facing - horizon - 0.04) / 0.16)) * 0.95;
+    (moon.material.uniforms.uCenter!.value as THREE.Vector3).copy(moonDir).multiplyScalar(13);
+    moon.material.uniforms.uSize!.value = 34;
+    cam.updateMatrixWorld();
+    tmp.copy(sunDir).transformDirection(cam.matrixWorldInverse);
+    (moon.material.uniforms.uSunView!.value as THREE.Vector3).copy(tmp);
+    moon.material.uniforms.uIntensity!.value = 0.92;
+  });
+  return (
+    <group>
+      <mesh geometry={far.geometry} material={far.material} frustumCulled={false} renderOrder={4} />
+      <mesh geometry={moon.geometry} material={moon.material} frustumCulled={false} renderOrder={3} />
+      <mesh geometry={mark.geometry} material={mark.material} frustumCulled={false} renderOrder={6} />
+    </group>
   );
 }
 
@@ -401,73 +474,19 @@ function corridorOf(points: TrackPoint[]) {
   return early.length >= 6 ? early : points.slice(0, 48);
 }
 
-type LabelSeed = { id: string; text: string; kind: MobileLabel["kind"]; rank: number; priority: number; u: THREE.Vector3 };
-
-function seedLabels(): LabelSeed[] {
-  const seeds: LabelSeed[] = [];
-  const unit = (lat: number, lon: number) => {
-    const v = latLonToVec(lat, lon, 1);
-    return new THREE.Vector3(v.x, v.y, v.z);
-  };
-  for (const [text, lat, lon, kind, rank] of SEA_LABELS) {
-    seeds.push({ id: `s:${text}`, text, kind: "sea", rank: kind === 0 ? 0 : Math.max(1, rank), priority: kind === 0 ? 1 : 3 + rank, u: unit(lat, lon) });
-  }
-  for (const [text, lat, lon, rank] of COUNTRY_LABELS) {
-    seeds.push({ id: `c:${text}`, text, kind: "country", rank, priority: 1.5 + rank, u: unit(lat, lon) });
-  }
-  for (const [text, lat, lon, rank] of RIVER_LABELS) {
-    seeds.push({ id: `r:${text}`, text, kind: "river", rank, priority: 6 + rank, u: unit(lat, lon) });
-  }
-  return seeds;
-}
-
-function allowed(seed: LabelSeed, z: number) {
-  if (seed.kind === "country") {
-    const max = z > 0.8 ? 1 : z > 0.6 ? 2 : z > 0.45 ? 3 : z > 0.33 ? 4 : 5;
-    return seed.rank <= max;
-  }
-  if (seed.kind === "sea") {
-    if (seed.rank === 0) return z > 0.3;
-    const max = z > 0.85 ? 0 : z > 0.6 ? 1 : z > 0.4 ? 2 : 3;
-    return seed.rank <= max;
-  }
-  const max = z > 0.8 ? 0 : z > 0.62 ? 1 : z > 0.48 ? 2 : z > 0.36 ? 3 : 5;
-  return seed.rank <= max;
-}
-
 function Rig({
   spin,
   focus,
   reduce,
-  launches,
 }: {
   spin: MutableRefObject<Spin>;
   focus: { lat: number; lon: number } | null;
   reduce: boolean;
-  launches: LaunchSummary[];
 }) {
   const { camera, size } = useThree();
-  const seeds = useMemo(seedLabels, []);
-  const pads = useMemo(() => {
-    const sites = launches
-      .filter((launch) => Number.isFinite(launch.pad.latitude) && Number.isFinite(launch.pad.longitude))
-      .map((launch) => ({
-        id: String(launch.pad.id),
-        name: launch.pad.locationName || launch.pad.name,
-        latitude: launch.pad.latitude,
-        longitude: launch.pad.longitude,
-        hot: vehicleHue(launch.vehicle.family) === "red",
-      }));
-    const unique = new Map<string, (typeof sites)[number]>();
-    for (const site of sites) {
-      const current = unique.get(site.id);
-      if (!current || site.hot) unique.set(site.id, site);
-    }
-    return clusterSites([...unique.values()]);
-  }, [launches]);
   const focusKey = focus ? `${focus.lat.toFixed(3)},${focus.lon.toFixed(3)}` : "";
   const lastKey = useRef("");
-  const stamp = useRef(0);
+  const sunStamp = useRef(0);
   useFrame((_, delta) => {
     const state = spin.current;
     const cam = camera as THREE.PerspectiveCamera;
@@ -481,6 +500,10 @@ function Rig({
       state.ready = true;
     }
     const now = Date.now();
+    if (now - sunStamp.current > 2000) {
+      sunStamp.current = now;
+      updateSun(now);
+    }
     if (focus && focusKey !== lastKey.current) {
       lastKey.current = focusKey;
       state.holdUntil = now + 1800;
@@ -497,7 +520,8 @@ function Rig({
       state.yaw = lerpAngle(state.yaw, target.yaw, step);
       state.pitch += (target.pitch - state.pitch) * step;
     } else if (now - state.lastTouch > 2000) {
-      // Idle: glide back to the base view and keep turning.
+      // Idle: glide back to the base view and keep turning. The globe is geo-fixed and the sun is real, so
+      // the camera orbits westward (yaw decreasing): continents travel left to right, as Earth turns eastward.
       state.hold = false;
       const back = 1 - Math.pow(0.18, delta);
       state.dist += (base - state.dist) * back;
@@ -512,70 +536,6 @@ function Rig({
     camera.lookAt(0, 0, 0);
     const zoom = dist / base;
     lineUniform.value = Math.max(0, Math.min(1, (1 - zoom) / 0.6));
-    stamp.current += delta;
-    if (stamp.current < 0.1) return;
-    stamp.current = 0;
-
-    const cx = camera.position.x / dist;
-    const cy = camera.position.y / dist;
-    const cz = camera.position.z / dist;
-    const horizon = 1 / dist;
-    const fontScale = 1 + Math.max(0, 1 - zoom) * 0.45;
-    const candidates: { label: MobileLabel; priority: number; w: number; h: number }[] = [];
-    const project = (u: THREE.Vector3, lift: number) => {
-      const facing = u.x * cx + u.y * cy + u.z * cz;
-      const margin = facing - horizon - 0.1;
-      if (margin <= 0) return null;
-      const point = new THREE.Vector3(u.x * lift, u.y * lift, u.z * lift).project(camera);
-      return { x: (point.x * 0.5 + 0.5) * size.width, y: (-point.y * 0.5 + 0.5) * size.height, opacity: Math.min(1, margin / 0.22) };
-    };
-    const close = zoom < 0.4;
-    for (const cluster of pads) {
-      const rows = close && cluster.members.length > 1 ? cluster.members : [{ id: cluster.id, name: cluster.label, latitude: cluster.latitude, longitude: cluster.longitude, hot: cluster.members.some((member) => member.hot) }];
-      rows.forEach((member, index) => {
-        const world = latLonToVec(member.latitude, member.longitude, 1);
-        const hit = project(new THREE.Vector3(world.x, world.y, world.z), 1.012);
-        if (!hit) return;
-        const raw = rows.length > 1 ? shortSiteName(member.name) : cluster.label;
-        const text = (raw.split(",")[0] ?? raw).trim();
-        const fontSize = 9 * fontScale;
-        candidates.push({
-          label: { id: `p:${member.id}`, text, kind: "site", x: hit.x + 8, y: hit.y + (index - (rows.length - 1) / 2) * 12, opacity: hit.opacity, size: fontSize, hot: member.hot },
-          priority: 0,
-          w: text.length * fontSize * 0.62 + 12,
-          h: fontSize * 1.5,
-        });
-      });
-    }
-    for (const seed of seeds) {
-      if (!allowed(seed, zoom)) continue;
-      const hit = project(seed.u, 1.004);
-      if (!hit) continue;
-      const fontSize = (seed.kind === "country" ? 8.5 : seed.kind === "river" ? 8 : 9.5) * fontScale;
-      const width = seed.text.length * fontSize * (seed.kind === "country" ? 0.78 : 0.56);
-      candidates.push({
-        label: { id: seed.id, text: seed.text, kind: seed.kind, x: hit.x, y: hit.y, opacity: hit.opacity, size: fontSize, hot: false },
-        priority: seed.priority,
-        w: width,
-        h: fontSize * 1.6,
-      });
-    }
-    candidates.sort((a, b) => a.priority - b.priority);
-    const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
-    const out: MobileLabel[] = [];
-    for (const item of candidates) {
-      const centered = item.label.kind !== "site";
-      const x0 = centered ? item.label.x - item.w / 2 : item.label.x - 8;
-      const x1 = x0 + item.w;
-      const y0 = item.label.y - item.h / 2;
-      const y1 = y0 + item.h;
-      if (x1 < 0 || x0 > size.width || y1 < 0 || y0 > size.height) continue;
-      if (placed.some((box) => x0 < box.x1 + 3 && x1 > box.x0 - 3 && y0 < box.y1 + 2 && y1 > box.y0 - 2)) continue;
-      placed.push({ x0, x1, y0, y1 });
-      out.push(item.label);
-      if (out.length >= 48) break;
-    }
-    publishMobileLabels(out);
   });
   return null;
 }
@@ -617,8 +577,6 @@ export function GlobeScene({
     if (!launch) return null;
     return { lat: launch.pad.latitude, lon: launch.pad.longitude };
   }, [launches, focusId]);
-  const last = useRef<{ x: number; y: number } | null>(null);
-  const { camera: dragCamera, size: dragSize } = useThree();
   return (
     <>
       <Sky />
@@ -628,40 +586,10 @@ export function GlobeScene({
       {tracks.map((track) => (
         <Trail key={track.id} points={track.points} color={track.color} animate={!reduce && track.id === (selectedId ?? tracks[0]?.id)} />
       ))}
-      <Rig spin={spin} focus={focus} reduce={reduce} launches={launches} />
+      <Rig spin={spin} focus={focus} reduce={reduce} />
+      <SunBodies spin={spin} />
+      <GeoLabels spin={spin} launches={launches} />
       {replayLaunch && !reduce ? <MobileReplay launch={replayLaunch} /> : null}
-      <mesh
-        onPointerDown={(event) => {
-          event.stopPropagation();
-          spin.current.dragging = true;
-          spin.current.lastTouch = Date.now();
-          last.current = pointer(event);
-        }}
-        onPointerMove={(event) => {
-          if (!spin.current.dragging || !last.current) return;
-          const next = pointer(event);
-          // Radians of globe rotation per screen pixel at the front surface; the globe follows the finger.
-          const fov = (dragCamera as THREE.PerspectiveCamera).fov;
-          const perPx = (2 * Math.max(0.2, spin.current.dist - 1) * Math.tan(THREE.MathUtils.degToRad(fov / 2))) / Math.max(1, dragSize.height);
-          spin.current.yaw -= (next.x - last.current.x) * perPx;
-          spin.current.pitch -= (next.y - last.current.y) * perPx;
-          spin.current.lastTouch = Date.now();
-          last.current = next;
-        }}
-        onPointerUp={() => {
-          spin.current.dragging = false;
-          spin.current.lastTouch = Date.now();
-          last.current = null;
-        }}
-        onPointerLeave={() => {
-          spin.current.dragging = false;
-          spin.current.lastTouch = Date.now();
-          last.current = null;
-        }}
-      >
-        <sphereGeometry args={[10, 12, 8]} />
-        <meshBasicMaterial transparent opacity={0} depthWrite={false} side={THREE.BackSide} />
-      </mesh>
     </>
   );
 }

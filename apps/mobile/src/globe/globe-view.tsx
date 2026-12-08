@@ -1,9 +1,8 @@
 import { Canvas } from "@react-three/fiber";
 import { formatReplayClock, replayCaption, replayProfileFor, type LaunchSummary } from "@starglobe/data";
-import { Component, memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Component, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { AccessibilityInfo, PanResponder, Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
 import { FallbackGlobe } from "./fallback-globe";
-import { useMobileLabels } from "./labels";
 import { armReplay, getReplaySnapshot, replayClock, seekReplay, stopReplay, subscribeReplay, type ReplaySpeed } from "./replay-clock";
 import { BASE_PITCH, GlobeScene, type Spin } from "./scene";
 
@@ -78,6 +77,70 @@ export function GlobeView({
     state.lastTouch = Date.now();
   };
 
+  // One finger rotates, two fingers pinch-zoom (and rotate with the midpoint) at the same time.
+  const gesture = useRef({ n: 0, x: 0, y: 0, d: 0 });
+  const responder = useMemo(() => {
+    type T = { pageX: number; pageY: number };
+    const read = (event: GestureResponderEvent) => {
+      const touches = event.nativeEvent.touches as unknown as T[];
+      const n = touches.length;
+      let x = 0;
+      let y = 0;
+      for (const t of touches) {
+        x += t.pageX;
+        y += t.pageY;
+      }
+      x /= Math.max(1, n);
+      y /= Math.max(1, n);
+      let d = 0;
+      if (n >= 2) d = Math.hypot(touches[0]!.pageX - touches[1]!.pageX, touches[0]!.pageY - touches[1]!.pageY);
+      return { n, x, y, d };
+    };
+    const anchor = (event: GestureResponderEvent) => {
+      const g = read(event);
+      gesture.current = g;
+      spin.current.dragging = g.n > 0;
+      spin.current.lastTouch = Date.now();
+    };
+    const move = (event: GestureResponderEvent) => {
+      const g = read(event);
+      const prev = gesture.current;
+      const state = spin.current;
+      if (g.n === 0) return;
+      if (g.n !== prev.n || (g.n >= 2 && prev.d < 1)) {
+        gesture.current = g;
+        return;
+      }
+      state.dragging = true;
+      state.lastTouch = Date.now();
+      // Radians of globe rotation per screen pixel at the front surface; the globe follows the fingers.
+      const perPx = (2 * Math.max(0.2, state.dist - 1) * Math.tan((38 / 2) * (Math.PI / 180))) / Math.max(1, height);
+      state.yaw -= (g.x - prev.x) * perPx;
+      state.pitch -= (g.y - prev.y) * perPx;
+      if (g.n >= 2 && g.d > 1 && prev.d > 1) {
+        state.dist = Math.max(1.9, Math.min(state.baseDist * 1.12, state.dist * (prev.d / g.d)));
+      }
+      gesture.current = g;
+    };
+    const end = (event: GestureResponderEvent) => {
+      const g = read(event);
+      gesture.current = g;
+      spin.current.dragging = g.n > 0;
+      spin.current.lastTouch = Date.now();
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: anchor,
+      onPanResponderStart: anchor,
+      onPanResponderMove: move,
+      onPanResponderEnd: end,
+      onPanResponderRelease: end,
+      onPanResponderTerminate: end,
+    });
+  }, [height]);
+
   if (failed) return <FallbackGlobe launches={tracked} height={height} />;
 
   return (
@@ -93,6 +156,7 @@ export function GlobeView({
         >
           <GlobeScene launches={tracked} selectedId={selectedId} focusId={focusId} spin={spin} reduce={reduce} replayLaunch={watching && !reduce ? selected : null} />
         </Canvas>
+        <View style={StyleSheet.absoluteFill} {...responder.panHandlers} />
         <View style={[styles.zoom, { top: topInset + 52 }]} pointerEvents="box-none">
           <Pressable accessibilityLabel="Zoom in" onPress={() => zoomBy(0.72)} style={styles.zoomButton}>
             <Text style={styles.zoomText}>+</Text>
@@ -101,38 +165,11 @@ export function GlobeView({
             <Text style={styles.zoomText}>−</Text>
           </Pressable>
         </View>
-        <LabelLayer />
         {watching && selected && profile ? <MobileReplayHud launch={selected} reduce={reduce} bottom={bottomInset} onClose={() => { stopReplay(); onWatchingChange(false); }} /> : null}
       </View>
     </GlobeBoundary>
   );
 }
-
-const LabelLayer = memo(function LabelLayer() {
-  const labels = useMobileLabels();
-  return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      {labels.map((label) => {
-        if (label.kind === "site") {
-          return (
-            <View key={label.id} style={[styles.site, { left: label.x - 8, top: label.y - label.size, opacity: label.opacity }]}>
-              <View style={[styles.siteDot, label.hot && styles.siteDotHot]} />
-              <Text style={[styles.siteText, label.hot && styles.siteTextHot, { fontSize: label.size }]}>{label.text.toUpperCase()}</Text>
-            </View>
-          );
-        }
-        const style = label.kind === "country" ? styles.country : label.kind === "sea" ? styles.sea : styles.river;
-        return (
-          <View key={label.id} style={[styles.floating, { left: label.x - 90, top: label.y - label.size, opacity: label.opacity * (label.kind === "country" ? 0.82 : 0.9) }]}>
-            <Text numberOfLines={1} style={[style, { fontSize: label.size }]}>
-              {label.kind === "country" ? label.text.toUpperCase() : label.text}
-            </Text>
-          </View>
-        );
-      })}
-    </View>
-  );
-});
 
 function MobileReplayHud({
   launch,
