@@ -198,7 +198,7 @@ function Atmosphere() {
   );
 }
 
-function Trail({ points, color }: { points: TrackPoint[]; color: string }) {
+function Trail({ points, color, cruise = true }: { points: TrackPoint[]; color: string; cruise?: boolean }) {
   const geometry = useMemo(() => {
     const positions = new Float32Array(points.length * 3);
     const fades = new Float32Array(points.length);
@@ -234,23 +234,23 @@ function Trail({ points, color }: { points: TrackPoint[]; color: string }) {
   const head = useRef<THREE.Mesh>(null);
   useFrame(({ clock }) => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const cycle = (clock.elapsedTime % 7) / 7;
-    material.uniforms.uHead.value = reduce ? 1 : cycle;
-    material.uniforms.uSettle.value = reduce || cycle > 0.92 ? 1 : 0;
-    const fade = reduce ? 1 : cycle;
+    const cycle = cruise && !reduce ? (clock.elapsedTime % 9) / 9 : 1;
+    material.uniforms.uHead.value = cycle;
+    material.uniforms.uSettle.value = !cruise || reduce || cycle > 0.92 ? 1 : 0;
+    const fade = cycle;
     const count = geometry.getAttribute("position").count;
     const index = Math.min(count - 1, Math.floor(fade * (count - 1)));
     const position = geometry.getAttribute("position") as THREE.BufferAttribute;
     if (head.current) {
+      head.current.visible = cruise && !reduce;
       head.current.position.set(position.getX(index), position.getY(index), position.getZ(index));
-      head.current.visible = true;
     }
   });
   return (
     <group>
       <primitive object={line} />
       <mesh ref={head}>
-        <sphereGeometry args={[0.012, 12, 12]} />
+        <sphereGeometry args={[0.018, 10, 10]} />
         <meshBasicMaterial color={color} toneMapped={false} />
       </mesh>
     </group>
@@ -369,26 +369,36 @@ function Rig({
     next.minDistance = 1.22;
     next.maxDistance = 5.6;
     next.autoRotate = !reduce;
-    next.autoRotateSpeed = 0.28;
+    next.autoRotateSpeed = 0.16;
     return next;
   }, [camera, gl, reduce]);
   const clusters = useMemo(() => clusterSites(sites), [sites]);
   const flying = useRef(0);
-  const spinTarget = useRef(reduce ? 0 : 0.28);
-  const spin = useRef(reduce ? 0 : 0.28);
+  const idle = useRef(0);
+  const dragging = useRef(false);
+  const spinTarget = useRef(reduce ? 0 : 0.16);
+  const spin = useRef(reduce ? 0 : 0.16);
   const focusKey = focus ? focus.join(",") : "";
   useEffect(() => {
     flying.current = focus ? 2.4 : 0;
     if (focus) spinTarget.current = 0;
   }, [focusKey, focus]);
   useEffect(() => {
-    const stop = () => {
+    const start = () => {
+      dragging.current = true;
       spinTarget.current = 0;
       flying.current = 0;
+      idle.current = 0;
     };
-    controls.addEventListener("start", stop);
+    const end = () => {
+      dragging.current = false;
+      idle.current = 0;
+    };
+    controls.addEventListener("start", start);
+    controls.addEventListener("end", end);
     return () => {
-      controls.removeEventListener("start", stop);
+      controls.removeEventListener("start", start);
+      controls.removeEventListener("end", end);
       controls.dispose();
     };
   }, [controls]);
@@ -403,6 +413,10 @@ function Rig({
       controls.target.lerp(radial.clone().multiplyScalar(0.08), ease);
       flying.current = Math.max(0, flying.current - delta);
       spinTarget.current = 0;
+      idle.current = 0;
+    } else if (!reduce && !focus && !dragging.current) {
+      idle.current += delta;
+      if (idle.current > 2.6) spinTarget.current = 0.16;
     }
     spin.current += (spinTarget.current - spin.current) * (1 - Math.pow(0.28, delta));
     controls.autoRotate = spin.current > 0.02;
@@ -489,12 +503,12 @@ function Ribbon({ points, color, replayKey }: { points: TrackPoint[]; color: str
   return <mesh geometry={geometry} material={material} />;
 }
 
-function Corridor({ points, color, replayKey }: { points: TrackPoint[]; color: string; replayKey: string }) {
+function Corridor({ points, color, replayKey, cruise = true }: { points: TrackPoint[]; color: string; replayKey: string; cruise?: boolean }) {
   if (points.length < 2) return null;
   return (
     <group>
       <Ribbon points={points} color={color} replayKey={replayKey} />
-      <Trail points={corridorPoints(points)} color={color} />
+      <Trail points={corridorPoints(points)} color={color} cruise={cruise} />
     </group>
   );
 }
@@ -639,7 +653,7 @@ export function GlobeCanvas({
   }, [trackLaunch, trackPoints]);
   return (
     <Canvas
-      camera={{ position: [1.5, 0.45, 2.35], fov: 40, near: 0.01, far: 80 }}
+      camera={{ position: [0.2, 0.42, 3.9], fov: 38, near: 0.01, far: 80 }}
       dpr={[1, 1.5]}
       gl={{ antialias: true, powerPreference: "high-performance", alpha: false }}
       onPointerMissed={() => onSelect("")}
@@ -649,7 +663,7 @@ export function GlobeCanvas({
       <Earth stateMix={stateMix} onMiss={() => onSelect("")} />
       <Atmosphere />
       <Markers sites={sites} tones={tones} selected={selected} pulseId={pulseId} onSelect={onSelect} />
-      {shown.length ? <Corridor points={shown} color={color} replayKey={trackLaunch?.id ?? "track"} /> : null}
+      {shown.length ? <Corridor points={shown} color={color} replayKey={trackLaunch?.id ?? "track"} cruise={!replayLaunch} /> : null}
       {trackLaunch ? <WindowFan launch={trackLaunch} color={color} /> : null}
       {replayLaunch ? <ReplayVisual launch={replayLaunch} profile={replayProfileFor(replayLaunch)} /> : null}
       {showOrbits ? <OrbitRings /> : null}

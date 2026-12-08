@@ -418,7 +418,7 @@ function Rig({
       state.yaw = lerpAngle(state.yaw, target.yaw, step);
       state.pitch += (target.pitch - state.pitch) * step;
     } else if (!reduce) {
-      state.yaw += delta * 0.18;
+      state.yaw += delta * 0.1;
     }
     const dist = state.dist;
     const pitch = Math.max(0.34, Math.min(2.2, state.pitch));

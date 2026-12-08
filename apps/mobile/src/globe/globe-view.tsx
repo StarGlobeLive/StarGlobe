@@ -28,7 +28,7 @@ export function GlobeView({
   selectedId: string | null;
   height: number;
 }) {
-  const spin = useRef<Spin>({ yaw: 0.57, pitch: 1.25, dist: 2.85, dragging: false, hold: true });
+  const spin = useRef<Spin>({ yaw: 0.4, pitch: 1.15, dist: 3.55, dragging: false, hold: false });
   const [failed, setFailed] = useState(false);
   const [reduce, setReduce] = useState(false);
   const tracked = useMemo(() => launches.slice(0, 4), [launches]);
@@ -64,7 +64,7 @@ export function GlobeView({
       <View style={[styles.stage, { height }]}>
         <Canvas
           style={{ flex: 1 }}
-          camera={{ position: [1.5, 0.7, 2.35], fov: 40, near: 0.01, far: 60 }}
+          camera={{ position: [0.2, 0.42, 3.9], fov: 38, near: 0.01, far: 60 }}
           gl={{ antialias: Platform.OS === "web", alpha: false, powerPreference: "high-performance" }}
           onCreated={({ gl }) => {
             gl.setClearColor("#03060c");
@@ -151,10 +151,26 @@ function MobileReplayHud({
         ))
       ) : (
         <>
-          <Text style={[styles.hudClock, { color: accent }]}>{formatReplayClock(snap.tSec)}</Text>
-          <Text style={styles.hudMeta}>
-            {snap.altKm.toFixed(0)} km · {Math.round(snap.speedKmh)} km/h · {Math.round(snap.speedMs)} m/s
-          </Text>
+          <View style={styles.hudSplit}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.hudClock, { color: accent }]}>{formatReplayClock(snap.tSec)}</Text>
+              <Text style={styles.hudMeta}>
+                {snap.altKm.toFixed(0)} km · {Math.round(snap.speedKmh)} km/h
+              </Text>
+            </View>
+            <View style={styles.arc}>
+              <View
+                style={[
+                  styles.rocket,
+                  {
+                    bottom: 8 + Math.min(36, snap.altKm / 6),
+                    left: 8 + Math.min(36, snap.tSec / 20),
+                    backgroundColor: accent,
+                  },
+                ]}
+              />
+            </View>
+          </View>
           <Text style={[styles.hudMeta, { color: accent }]}>{snap.callout}</Text>
           <View style={styles.hudRow}>
             <Pressable
@@ -250,4 +266,15 @@ const styles = StyleSheet.create({
   hudClock: { fontSize: 22, marginTop: 2 },
   hudMeta: { color: "#93b0c4", fontSize: 12, marginTop: 2 },
   hudRow: { flexDirection: "row", gap: 8, marginTop: 6 },
+  hudSplit: { flexDirection: "row", alignItems: "center", gap: 8 },
+  arc: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    borderWidth: 1,
+    borderColor: "rgba(126,240,255,0.7)",
+    backgroundColor: "#07131c",
+    overflow: "hidden",
+  },
+  rocket: { position: "absolute", width: 6, height: 6, borderRadius: 3 },
 });

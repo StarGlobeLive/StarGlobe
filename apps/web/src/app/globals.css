@@ -80,8 +80,24 @@ a {
   pointer-events: none;
 }
 
+@keyframes hud-in {
+  from {
+    transform: translateY(-16px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+.hud-in {
+  animation: hud-in 420ms ease;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .ticker-track {
+  .ticker-track,
+  .hud-in {
     animation: none;
   }
 

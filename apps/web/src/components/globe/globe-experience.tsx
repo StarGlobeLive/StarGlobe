@@ -2,8 +2,10 @@
 
 import {
   approximateTrajectory,
+  countdownParts,
   formatWhen,
   missionShortName,
+  pad2,
   nextFromSite,
   pickNextLaunch,
   replayProfileFor,
@@ -24,6 +26,14 @@ import { useScreenLabels } from "./label-bus";
 import { armReplay, stopReplay } from "./replay-clock";
 import { ReplayHud } from "./replay-hud";
 import type { SiteModel } from "./types";
+
+function compactCountdown(net: string, precision: string, now: number) {
+  const parts = countdownParts(net, now, precision);
+  if (parts.coarse) return parts.past ? "passed" : `${parts.days}d`;
+  const sign = parts.past ? "T+" : "T-";
+  if (parts.days > 0) return `${sign}${parts.days}d ${pad2(parts.hours)}:${pad2(parts.minutes)}:${pad2(parts.seconds)}`;
+  return `${sign}${pad2(parts.hours)}:${pad2(parts.minutes)}:${pad2(parts.seconds)}`;
+}
 
 function placeLabel(
   x: number,
@@ -76,11 +86,14 @@ export function GlobeExperience({
   const [showOrbits, setShowOrbits] = useState(false);
   const [replayOf, setReplayOf] = useState<LaunchSummary | null>(null);
   const [reduce, setReduce] = useState(false);
+  const [cardOpen, setCardOpen] = useState(false);
   const cardRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const [blocks, setBlocks] = useState<{ left: number; top: number; right: number; bottom: number }[]>([]);
   useEffect(() => {
-    setReduce(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const quiet = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setReduce(quiet);
+    setCardOpen(!quiet);
     const slug = new URLSearchParams(window.location.search).get("replay");
     if (!slug) return;
     const match = launches.find((item) => item.slug === slug);
@@ -138,7 +151,13 @@ export function GlobeExperience({
     return () => window.removeEventListener("resize", measure);
   }, [selected, next]);
 
+  useEffect(() => {
+    if (reduce || replayOf || !cardOpen) return;
+    const id = window.setTimeout(() => setCardOpen(false), 4800);
+    return () => window.clearTimeout(id);
+  }, [reduce, replayOf, cardOpen]);
   const watch = (launch: LaunchSummary) => {
+    setCardOpen(false);
     setReplayOf(launch);
     if (!reduce) armReplay(replayProfileFor(launch), true);
   };
@@ -219,8 +238,8 @@ export function GlobeExperience({
           <span className="absolute bottom-10 right-0 h-8 w-8 border-b border-r border-cyan/40" />
         </div>
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_50%,rgba(3,6,12,0.72)_100%)]" />
-        {next && !site ? (
-          <section ref={cardRef} className="hud-glass pointer-events-auto absolute left-3 top-16 w-[min(100%-1.5rem,22rem)] rounded-3xl p-5 md:left-6 md:top-20">
+        {next && !site && !replayOf && cardOpen ? (
+          <section ref={cardRef} className="hud-glass hud-in pointer-events-auto absolute left-3 top-16 w-[min(100%-1.5rem,22rem)] rounded-3xl p-5 md:left-6 md:top-20">
             <p className="font-mono text-[10px] tracking-[0.28em] text-cyan/80">NEXT LAUNCH</p>
             <h1 className={`mt-2 text-[28px] leading-tight ${vehicleHue(next.vehicle.family) === "red" ? "text-flare" : "text-white"}`}>
               {missionShortName(next.name)}
@@ -253,7 +272,16 @@ export function GlobeExperience({
             </div>
           </section>
         ) : null}
-        {site ? (
+        {next && !site && !replayOf && !cardOpen ? (
+          <button
+            type="button"
+            className="hud-glass pointer-events-auto absolute left-3 top-16 z-10 max-w-[calc(100%-1.5rem)] truncate rounded-full px-4 py-2 text-left font-mono text-[13px] text-cyan transition duration-300 ease-out"
+            onClick={() => setCardOpen(true)}
+          >
+            {missionShortName(next.name)} · {compactCountdown(next.net, next.netPrecision, clock)}
+          </button>
+        ) : null}
+        {site && !replayOf ? (
           <section ref={panelRef} className="hud-glass pointer-events-auto absolute inset-x-3 bottom-16 max-h-[42dvh] overflow-y-auto rounded-3xl p-5 md:inset-x-auto md:right-6 md:bottom-16 md:max-h-[70dvh] md:w-[400px]">
             <p className="font-mono text-[10px] tracking-[0.28em] text-cyan/80">LAUNCH SITE</p>
             <h2 className="mt-2 text-[32px] leading-none tracking-tight md:text-[40px]">{site.name}</h2>
