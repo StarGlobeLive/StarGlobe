@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "StarGlobe",
-    "slug": "starglobe",
+    "slug": "starglobelive",
     "scheme": "starglobe",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -19,7 +19,9 @@
     },
     "android": {
       "package": "com.starglobe.live",
-      "permissions": ["SCHEDULE_EXACT_ALARM"],
+      "permissions": [
+        "SCHEDULE_EXACT_ALARM"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#03060c",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -56,6 +58,18 @@
           "defaultChannel": "launches"
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "3d7693d6-a2a0-4796-9047-4fdeef7be566"
+      }
+    },
+    "owner": "starglobeapps-team",
+    "runtimeVersion": {
+      "policy": "sdkVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566"
+    }
   }
 }
