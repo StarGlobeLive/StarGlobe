@@ -1,6 +1,5 @@
 import { isUpcoming, missionShortName, type LaunchSummary } from "@starglobe/data";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 
 const KEY = "starglobe.reminders.v1";
@@ -17,8 +16,31 @@ export type ReminderPrefs = {
 
 export const emptyPrefs: ReminderPrefs = { allStarship: false, choices: {} };
 
+type NotificationsModule = typeof import("expo-notifications");
+let notificationsModule: NotificationsModule | null | undefined;
+
+// Load expo-notifications lazily so a native-module problem can never crash app startup.
+function loadNotifications(): NotificationsModule | null {
+  if (notificationsModule === undefined) {
+    try {
+      notificationsModule = require("expo-notifications") as NotificationsModule;
+    } catch {
+      notificationsModule = null;
+    }
+  }
+  return notificationsModule;
+}
+
+const Notifications = new Proxy({} as NotificationsModule, {
+  get(_target, key) {
+    const module = loadNotifications();
+    if (!module) throw new Error("expo-notifications is unavailable");
+    return (module as unknown as Record<string | symbol, unknown>)[key];
+  },
+});
+
 export function notificationsSupported() {
-  return Platform.OS === "ios" || Platform.OS === "android";
+  return (Platform.OS === "ios" || Platform.OS === "android") && loadNotifications() !== null;
 }
 
 export function canRemind(launch: LaunchSummary, now = Date.now()) {
@@ -86,8 +108,8 @@ function ensureHandler() {
 
 export async function ensurePermission() {
   if (!notificationsSupported()) return false;
-  ensureHandler();
   try {
+    ensureHandler();
     const existing = await Notifications.getPermissionsAsync();
     const granted = existing.granted || existing.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
     if (!granted) {

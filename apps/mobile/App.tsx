@@ -6,12 +6,32 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { AlertsPanel } from "./src/alerts-panel";
-import { GlobeView } from "./src/globe/globe-view";
+import { FallbackGlobe } from "./src/globe/fallback-globe";
 import { loadPrefs, reconcileReminders } from "./src/reminders";
+
+// Load the 3D globe lazily so a GL/three problem falls back to the flat globe instead of crashing startup.
+type GlobeViewType = typeof import("./src/globe/globe-view").GlobeView;
+let globeView: GlobeViewType | null | undefined;
+function loadGlobeView(): GlobeViewType | null {
+  if (globeView === undefined) {
+    try {
+      globeView = (require("./src/globe/globe-view") as typeof import("./src/globe/globe-view")).GlobeView;
+    } catch {
+      globeView = null;
+    }
+  }
+  return globeView;
+}
 
 type Tab = "launches" | "registry" | "alerts";
 
 const API = (process.env.EXPO_PUBLIC_API_BASE ?? "https://star-globe.vercel.app").replace(/\/$/, "");
+
+function GlobeSlot(props: { launches: LaunchSummary[]; selectedId: string | null; height: number }) {
+  const GlobeView = useMemo(loadGlobeView, []);
+  if (!GlobeView) return <FallbackGlobe launches={props.launches} height={props.height} />;
+  return <GlobeView launches={props.launches} selectedId={props.selectedId} height={props.height} />;
+}
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("launches");
@@ -76,7 +96,7 @@ export default function App() {
       <Text style={styles.kicker}>STARGLOBE</Text>
       <Text style={styles.disclaimer}>Unofficial fan project, not affiliated with SpaceX</Text>
       <Text style={styles.note}>{note}</Text>
-      {tab === "launches" ? <GlobeView launches={globeLaunches} selectedId={activeId} height={globeHeight} /> : null}
+      {tab === "launches" ? <GlobeSlot launches={globeLaunches} selectedId={activeId} height={globeHeight} /> : null}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.ticker}>
         {(ticker.length ? ticker : safeLaunches.slice(0, 6)).map((launch) => (
           <Text key={launch.id} style={[styles.tick, vehicleHue(launch.vehicle.family) === "red" && styles.red]}>
