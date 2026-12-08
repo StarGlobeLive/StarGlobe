@@ -1,6 +1,6 @@
 import "server-only";
 import { cacheLife } from "next/cache";
-import { loadCatalog, loadLaunchDetail, loadMissionMedia, loadStarshipRegistry } from "@starglobe/data/server";
+import { loadCatalog, loadLaunchDetail, loadMissionMedia, loadStarshipRegistry, loadWorldLaunches } from "@starglobe/data/server";
 
 export async function getCatalog() {
   "use cache";
@@ -26,4 +26,11 @@ export async function getStarshipRegistry() {
   "use cache";
   cacheLife({ stale: 300, revalidate: 900, expire: 60 * 60 * 6 });
   return loadStarshipRegistry();
+}
+
+export async function getWorldLaunches() {
+  "use cache";
+  // Hourly: Launch Library 2's free tier allows ~15 requests per hour in total.
+  cacheLife({ stale: 600, revalidate: 3600, expire: 60 * 60 * 12 });
+  return loadWorldLaunches();
 }

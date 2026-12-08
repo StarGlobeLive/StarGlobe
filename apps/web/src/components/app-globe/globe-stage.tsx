@@ -1,0 +1,111 @@
+"use client";
+
+import { Canvas } from "@react-three/fiber";
+import type { LaunchSummary } from "@starglobe/data";
+import { useRef, type PointerEvent, type WheelEvent } from "react";
+import { BASE_PITCH, GlobeScene, type Spin } from "./scene";
+
+/** The app's globe (same scene as the iPhone app) with web gestures: drag, pinch and wheel zoom. */
+export default function GlobeStage({
+  launches,
+  selectedId,
+  focusId,
+  reduce,
+}: {
+  launches: LaunchSummary[];
+  selectedId: string | null;
+  focusId: string | null;
+  reduce: boolean;
+}) {
+  const spin = useRef<Spin>({ yaw: 0.4, pitch: BASE_PITCH, dist: 7, dragging: false, hold: false, holdUntil: 0, lastTouch: 0, baseDist: 7, ready: false });
+  const box = useRef<HTMLDivElement>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef({ n: 0, x: 0, y: 0, d: 0 });
+
+  const read = () => {
+    const list = [...pointers.current.values()];
+    const n = list.length;
+    let x = 0;
+    let y = 0;
+    for (const p of list) {
+      x += p.x;
+      y += p.y;
+    }
+    x /= Math.max(1, n);
+    y /= Math.max(1, n);
+    const d = n >= 2 ? Math.hypot(list[0]!.x - list[1]!.x, list[0]!.y - list[1]!.y) : 0;
+    return { n, x, y, d };
+  };
+  const clampDist = (value: number) => Math.max(1.9, Math.min(spin.current.baseDist * 1.12, value));
+  const zoomBy = (factor: number) => {
+    spin.current.dist = clampDist(spin.current.dist * factor);
+    spin.current.lastTouch = Date.now();
+  };
+
+  const onDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    gesture.current = read();
+    spin.current.dragging = true;
+    spin.current.lastTouch = Date.now();
+  };
+  const onMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (!pointers.current.has(event.pointerId)) return;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const g = read();
+    const prev = gesture.current;
+    const state = spin.current;
+    if (g.n !== prev.n) {
+      gesture.current = g;
+      return;
+    }
+    state.lastTouch = Date.now();
+    const height = box.current?.clientHeight || window.innerHeight;
+    // Radians per pixel at the front surface, so the globe follows the finger.
+    const perPx = (2 * Math.max(0.2, state.dist - 1) * Math.tan((38 / 2) * (Math.PI / 180))) / Math.max(1, height);
+    state.yaw -= (g.x - prev.x) * perPx;
+    state.pitch -= (g.y - prev.y) * perPx;
+    if (g.n >= 2 && g.d > 1 && prev.d > 1) state.dist = clampDist(state.dist * (prev.d / g.d));
+    gesture.current = g;
+  };
+  const onUp = (event: PointerEvent<HTMLDivElement>) => {
+    pointers.current.delete(event.pointerId);
+    gesture.current = read();
+    spin.current.dragging = pointers.current.size > 0;
+    spin.current.lastTouch = Date.now();
+  };
+  const onWheel = (event: WheelEvent<HTMLDivElement>) => {
+    zoomBy(Math.exp(event.deltaY * 0.0015));
+  };
+
+  return (
+    <div
+      ref={box}
+      data-ui="app-globe"
+      className="absolute inset-0 cursor-grab touch-none select-none active:cursor-grabbing"
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+      onWheel={onWheel}
+    >
+      <Canvas
+        dpr={[1, 2]}
+        camera={{ position: [0.2, 3, 6.5], fov: 38, near: 0.05, far: 60 }}
+        gl={{ antialias: true, alpha: false, powerPreference: "high-performance" }}
+        onCreated={({ gl }) => gl.setClearColor("#03060c")}
+      >
+        <GlobeScene launches={launches} selectedId={selectedId} focusId={focusId} spin={spin} reduce={reduce} />
+      </Canvas>
+      <div className="absolute left-3 top-[76px] flex flex-col gap-2 md:left-5" onPointerDown={(event) => event.stopPropagation()}>
+        <button type="button" aria-label="Zoom in" onClick={() => zoomBy(0.72)} className="grid h-9 w-9 place-items-center rounded-full border border-cyan/70 bg-ink/70 text-xl leading-none text-cyan backdrop-blur hover:bg-ink">
+          +
+        </button>
+        <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1.4)} className="grid h-9 w-9 place-items-center rounded-full border border-cyan/70 bg-ink/70 text-xl leading-none text-cyan backdrop-blur hover:bg-ink">
+          −
+        </button>
+      </div>
+    </div>
+  );
+}

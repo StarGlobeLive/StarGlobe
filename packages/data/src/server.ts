@@ -101,6 +101,41 @@ async function buildCatalog(): Promise<Catalog> {
   };
 }
 
+let worldInflight: Promise<WorldLaunches> | null = null;
+
+export interface WorldLaunches {
+  fetchedAt: string;
+  source: "live" | "snapshot";
+  launches: LaunchSummary[];
+}
+
+async function buildWorld(): Promise<WorldLaunches> {
+  const [upcoming, recent, catalog] = await Promise.all([
+    tryRows(`${LL2}/launch/upcoming/?limit=100&mode=normal`, 1),
+    tryRows(`${LL2}/launch/previous/?limit=50&mode=normal`, 1),
+    loadCatalog(),
+  ]);
+  const all = [...(upcoming ?? []), ...(recent ?? [])]
+    .map(normalizeLaunch)
+    .filter((launch): launch is LaunchSummary => Boolean(launch));
+  // SpaceX rows come from the richer catalog; every other provider from the world feed.
+  const others = all.filter((launch) => launch.provider !== "SpaceX");
+  const now = Date.now();
+  const spacex = catalog.launches.filter((launch) => Date.parse(launch.net) > now - 60 * 86400000);
+  const launches = dedupeLaunches([...spacex, ...others]).sort((a, b) => Date.parse(a.net) - Date.parse(b.net));
+  return { fetchedAt: new Date().toISOString(), source: upcoming || recent ? "live" : "snapshot", launches };
+}
+
+/** Upcoming and recent launches from every provider (Launch Library 2 launch_service_provider). */
+export function loadWorldLaunches(): Promise<WorldLaunches> {
+  if (!worldInflight) {
+    worldInflight = buildWorld().finally(() => {
+      worldInflight = null;
+    });
+  }
+  return worldInflight;
+}
+
 export function loadCatalog(): Promise<Catalog> {
   if (!inflight) {
     inflight = buildCatalog().finally(() => {

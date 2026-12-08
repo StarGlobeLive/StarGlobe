@@ -33,3 +33,4 @@ export {
 } from "./media";
 export type { MissionMedia, MissionMediaItem, PressLink, MediaOrigin } from "./media";
 export type { StarshipFlightRecord, StarshipRegistry, RecoveryKind } from "./starship-registry";
+export { groupByProvider, providerShort, type ProviderGroup } from "./providers";

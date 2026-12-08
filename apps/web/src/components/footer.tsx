@@ -10,6 +10,9 @@ export function Footer() {
           Earth imagery, topography, and the Milky Way are NASA public-domain releases. Borders are Natural Earth.
         </p>
         <div className="flex gap-4 font-mono text-xs tracking-wide">
+          <Link href="/app" className="text-cyan hover:text-white">
+            Get the app
+          </Link>
           <Link href="/embed" className="text-cyan hover:text-white">
             Embed
           </Link>

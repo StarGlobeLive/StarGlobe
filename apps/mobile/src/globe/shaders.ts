@@ -75,8 +75,15 @@ export const earthFragment = /* glsl */ `
     vec3 lowland = vec3(0.025, 0.17, 0.19);
     vec3 highland = vec3(0.2, 0.42, 0.4);
     vec3 landBase = mix(lowland, highland, smoothstep(0.25, 0.85, topo)) + marble * uHasMap * 0.1;
-    vec3 litColor = mix(oceanBase * (0.5 + 0.8 * diffuse), landBase * (0.38 + 0.95 * diffuse), land);
-    vec3 nightColor = mix(oceanBase, landBase, land) * 0.1 + vec3(0.004, 0.011, 0.03);
+    // Daylight: natural Blue Marble land (vegetation greens, desert tans) and saturated ocean blues.
+    float lum = dot(marble, vec3(0.299, 0.587, 0.114));
+    vec3 natural = max(mix(vec3(lum), marble, 1.3), 0.0) * 1.3;
+    vec3 landDay = mix(landBase, natural + vec3(0.0, 0.015, 0.0), uHasMap * 0.88);
+    vec3 oceanBlue = mix(vec3(0.012, 0.085, 0.25), vec3(0.03, 0.34, 0.58), shelf * 0.8);
+    vec3 oceanDay = mix(oceanBase, mix(oceanBlue, natural * 1.1, 0.25), uHasMap);
+    vec3 litColor = mix(oceanDay * (0.32 + 1.0 * diffuse), landDay * (0.24 + 1.1 * diffuse), land);
+    // Night: a moonlit deep blue (not black) so land and coasts stay readable.
+    vec3 nightColor = mix(vec3(0.014, 0.034, 0.075), landDay * 0.09 + vec3(0.02, 0.036, 0.055), land);
     vec3 color = mix(nightColor, litColor, dayAmt);
 
     // Drifting clouds: lit by the sun, nearly invisible at night.
@@ -100,13 +107,14 @@ export const earthFragment = /* glsl */ `
     // City lights from Natural Earth populated places, night side only.
     float lights = texture2D(uLights, vUv).r;
     float nightAmt = smoothstep(0.1, -0.2, sunN) * (1.0 - cl * 0.55);
-    vec3 lightCol = mix(vec3(1.0, 0.55, 0.22), vec3(1.0, 0.86, 0.58), lights * lights);
-    color += lightCol * pow(lights, 1.3) * 1.05 * nightAmt;
+    // Softer, warmer city lights without blowing out.
+    vec3 lightCol = mix(vec3(1.0, 0.6, 0.28), vec3(1.0, 0.8, 0.52), lights);
+    color += lightCol * pow(lights, 1.55) * 0.62 * nightAmt;
 
     vec3 line = vec3(0.66, 0.94, 1.0);
     float lo = mix(0.04, 0.32, uLine);
     float hi = mix(0.4, 0.8, uLine);
-    float vis = 0.5 + 0.5 * dayAmt;
+    float vis = 0.62 + 0.1 * dayAmt;
     color = mix(color, vec3(0.5, 0.86, 1.0), smoothstep(lo, hi, geo.r) * 0.62 * vis);
     color = mix(color, line, smoothstep(lo, hi, geo.g) * 0.92 * vis);
     color = mix(color, vec3(0.42, 0.78, 1.0), smoothstep(lo, hi, geo.b) * 0.85 * vis);
@@ -162,7 +170,9 @@ export const atmosFragment = /* glsl */ `
   void main() {
     vec3 normal = normalize(vNormalW);
     vec3 viewDir = normalize(cameraPosition - vPosW);
-    float f = pow(1.0 - max(dot(normal, viewDir), 0.0), 3.0);
+    float ndv = max(dot(normal, viewDir), 0.0);
+    // Peak just outside Earth's limb (shell ndv ~0.3) and fade softly to zero at the shell's own edge.
+    float f = pow(1.0 - ndv, 3.0) * smoothstep(0.0, 0.3, ndv);
     float s = dot(normal, normalize(uSun));
     float day = smoothstep(-0.35, 0.45, s);
     float tw = exp(-pow(s / 0.26, 2.0));

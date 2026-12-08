@@ -8,6 +8,7 @@ import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } fr
 import { CountdownPill, GlassTabBar, GlidePanel, hudStyles, NextPanel, TAB_BAR_HEIGHT, useNow, type TabId } from "./src/hud";
 import { getInsets } from "./src/insets";
 import { AlertsPanel } from "./src/alerts-panel";
+import { LaunchDetailPanel, ProviderList } from "./src/launch-panels";
 import { FallbackGlobe } from "./src/globe/fallback-globe";
 import { loadPrefs, reconcileReminders } from "./src/reminders";
 
@@ -52,6 +53,8 @@ export default function App() {
   const [launches, setLaunches] = useState<LaunchSummary[]>(fallbackUpcoming);
   const [flights, setFlights] = useState<StarshipFlightRecord[]>(starshipRegistrySnapshot.flights);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [world, setWorld] = useState<LaunchSummary[]>([]);
+  const [detail, setDetail] = useState<LaunchSummary | null>(null);
   const [watching, setWatching] = useState(false);
   const { width, height } = useWindowDimensions();
   const insets = getInsets();
@@ -70,6 +73,19 @@ export default function App() {
         if (cancelled) return;
         if (Array.isArray(catalog.launches) && catalog.launches.length) setLaunches(catalog.launches);
         if (Array.isArray(registry.flights) && registry.flights.length) setFlights(registry.flights);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${API}/api/world`)
+      .then((response) => response.json())
+      .then((data: { launches?: LaunchSummary[] }) => {
+        if (!cancelled && Array.isArray(data.launches)) setWorld(data.launches.filter((launch) => Date.parse(launch.net) > Date.now() - 45 * 86400000).slice(0, 200));
       })
       .catch(() => undefined);
     return () => {
@@ -104,13 +120,13 @@ export default function App() {
   const globeLaunches = useMemo(() => {
     const pool = upcoming.length ? upcoming : safeLaunches.slice(0, 6);
     const next = pool.slice(0, 5);
-    const selected = safeLaunches.find((launch) => launch.id === selectedId);
+    const selected = safeLaunches.find((launch) => launch.id === selectedId) ?? world.find((launch) => launch.id === selectedId);
     const starship = pool.find((launch) => launch.vehicle.family === "starship");
     for (const launch of [nextLaunch, starship, selected]) {
       if (launch && !next.some((item) => item.id === launch.id)) next.unshift(launch);
     }
     return next.slice(0, 6);
-  }, [nextLaunch, safeLaunches, selectedId, upcoming]);
+  }, [nextLaunch, safeLaunches, selectedId, upcoming, world]);
   const activeId = selectedId ?? nextLaunch?.id ?? globeLaunches[0]?.id ?? null;
 
   const tabBottom = Math.max(insets.bottom, 10);
@@ -158,21 +174,25 @@ export default function App() {
           }
           if (shown === "alerts") return <AlertsPanel launches={safeLaunches} />;
           if (shown === "launches") {
-            return (
-              <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
-                {(upcoming.length ? upcoming : safeLaunches).slice(0, 40).map((launch) => {
-                  const on = launch.id === activeId;
-                  return (
-                    <Pressable key={launch.id} onPress={() => setSelectedId(launch.id)} style={[hudStyles.card, on && hudStyles.cardOn]}>
-                      <Text style={[hudStyles.title, vehicleHue(launch.vehicle.family) === "red" && hudStyles.red]}>{missionShortName(launch.name)}</Text>
-                      <Text style={hudStyles.meta}>
-                        {formatWhen(launch)} · {launch.pad.name} · {launch.status.abbrev}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            );
+            if (detail) {
+              return (
+                <LaunchDetailPanel
+                  launch={detail}
+                  api={API}
+                  onBack={() => setDetail(null)}
+                  onShow={(launch) => {
+                    setSelectedId(launch.id);
+                    setTab(null);
+                  }}
+                  onWatch={(launch) => {
+                    setSelectedId(launch.id);
+                    setWatching(true);
+                    setTab(null);
+                  }}
+                />
+              );
+            }
+            return <ProviderList launches={world.length ? world : safeLaunches} onOpen={setDetail} />;
           }
           return (
             <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>

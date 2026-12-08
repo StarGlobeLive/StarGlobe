@@ -13,6 +13,7 @@ const NAV = [
   ["/news", "News"],
   ["/media", "Media"],
   ["/records", "Records"],
+  ["/app", "App"],
 ] as const;
 
 export function HeaderShell() {
