@@ -1,0 +1,440 @@
+import {
+  blockEvolution,
+  DIAGRAMS,
+  flightUpdates,
+  formatWhen,
+  hubImageUrl,
+  hubScore,
+  isMarsStory,
+  isStarshipStory,
+  isUpcoming,
+  MARS_NEWS_URL,
+  mergeSpaceNews,
+  MISSION_TO_MARS,
+  missionShortName,
+  normalizeArticle,
+  OUTCOME_LABEL,
+  raptorGenerations,
+  SPACE_NEWS_URL,
+  STARSHIP_NEWS_URL,
+  starshipHub,
+  starshipMilestones,
+  starshipSpecs,
+  type Article,
+  type HubFlight,
+  type HubImage,
+  type HubLink,
+  type LaunchSummary,
+  type Milestone,
+} from "@starglobe/data";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { SvgXml } from "react-native-svg";
+import { countdownText, hudStyles, useNow } from "./hud";
+
+const open = (url: string) => Linking.openURL(url).catch(() => undefined);
+const OUTCOME_COLOR = { success: "#5ee6a0", partial: "#ffc65a", failure: "#ff6b84" } as const;
+
+function day(iso: string) {
+  const d = new Date(iso);
+  return Number.isFinite(d.getTime()) ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : iso;
+}
+
+function milestoneDate(item: Milestone) {
+  if (item.precision === "month") return new Date(`${item.date}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+  return day(`${item.date}T00:00:00Z`);
+}
+
+function H({ children, red }: { children: ReactNode; red?: boolean }) {
+  return <Text style={[s.h, red && { color: "#ff6b84" }]}>{children}</Text>;
+}
+
+function Sources({ links }: { links: HubLink[] }) {
+  return (
+    <Text style={s.fine}>
+      Sources:{" "}
+      {links.map((link, index) => (
+        <Text key={link.url} style={s.link} onPress={() => open(link.url)}>
+          {index ? " · " : ""}
+          {link.label}
+        </Text>
+      ))}
+    </Text>
+  );
+}
+
+function Photo({ image, api, hero }: { image: HubImage; api: string; hero?: boolean }) {
+  const ratio = image.width / Math.max(1, image.height);
+  return (
+    <View style={[s.photo, !hero && { flex: 1 }]}>
+      <Pressable onPress={() => image.sourceUrl && open(image.sourceUrl)}>
+        <Image source={{ uri: hubImageUrl(hero ? image.src : image.thumb, api) }} style={hero ? { width: "100%", aspectRatio: Math.max(1, ratio) } : { width: "100%", height: 96 }} resizeMode="cover" />
+      </Pressable>
+      <Text style={s.caption} numberOfLines={hero ? 3 : 2}>
+        Photo: {image.credit} · {image.license}
+      </Text>
+    </View>
+  );
+}
+
+function Badge({ flight }: { flight: HubFlight }) {
+  const color = OUTCOME_COLOR[flight.outcome];
+  return <Text style={[s.badge, { color, borderColor: color }]}>{OUTCOME_LABEL[flight.outcome].toUpperCase()}</Text>;
+}
+
+function FlightDetail({ flight, api, onBack }: { flight: HubFlight; api: string; onBack: () => void }) {
+  const [hero, ...rest] = flight.images;
+  return (
+    <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
+      <Pressable onPress={onBack} hitSlop={8}>
+        <Text style={s.back}>← All Starship flights</Text>
+      </Pressable>
+      <View style={s.row}>
+        <Badge flight={flight} />
+        <Text style={s.meta}>{day(flight.net)}</Text>
+      </View>
+      <Text style={s.title}>{flight.name}</Text>
+      <Text style={s.meta}>{[flight.booster && `Booster ${flight.booster.replace(/^B/, "")}`, flight.ship && `Ship ${flight.ship.replace(/^S/, "")}`, flight.pad].filter(Boolean).join(" · ")}</Text>
+      {hero ? <Photo image={hero} api={api} hero /> : null}
+      <View style={hudStyles.card}>
+        <Text style={s.body}>{flight.outcomeNote}</Text>
+      </View>
+      <View style={s.split}>
+        <View style={[hudStyles.card, { flex: 1 }]}>
+          <Text style={s.label}>BOOSTER {flight.booster ?? ""}</Text>
+          <Text style={s.body}>{flight.boosterFate}</Text>
+        </View>
+        <View style={[hudStyles.card, { flex: 1 }]}>
+          <Text style={s.label}>SHIP {flight.ship ?? ""}</Text>
+          <Text style={s.body}>{flight.shipFate}</Text>
+        </View>
+      </View>
+      {flight.webcasts.map((link) => (
+        <Pressable key={link.url} onPress={() => open(link.url)} style={[s.btn, s.btnRed]}>
+          <Text style={[s.btnText, { color: "#ff5a70" }]}>▶ {link.label}</Text>
+        </Pressable>
+      ))}
+      <H>OBJECTIVES</H>
+      {flight.objectives.map((item) => (
+        <Text key={item} style={s.bullet}>
+          • {item}
+        </Text>
+      ))}
+      <H red>FIRSTS & MILESTONES</H>
+      {flight.firsts.map((item) => (
+        <Text key={item} style={s.bullet}>
+          ★ {item}
+        </Text>
+      ))}
+      {flight.timeline.length ? <H>FLIGHT TIMELINE (SPACEX)</H> : null}
+      {flight.timeline.map((entry) => (
+        <View key={`${entry.t}-${entry.event}`} style={s.tl}>
+          <Text style={s.tlTime}>T+{entry.t}</Text>
+          <Text style={[s.body, { flex: 1 }]}>{entry.event}</Text>
+        </View>
+      ))}
+      {flight.summary.length ? <H>WHAT HAPPENED (SPACEX ACCOUNT)</H> : null}
+      {flight.summary.map((para) => (
+        <Text key={para.slice(0, 40)} style={s.para}>
+          {para}
+        </Text>
+      ))}
+      {rest.length ? <H>PHOTOS</H> : null}
+      {rest.length ? (
+        <View style={s.split}>
+          {rest.map((image) => (
+            <Photo key={image.src} image={image} api={api} />
+          ))}
+        </View>
+      ) : null}
+      <Sources links={flight.sources} />
+    </ScrollView>
+  );
+}
+
+/** Starship hub: upcoming flights with countdown, scoreboard, every flight test, key events. */
+export function StarshipHubPanel({ launches, api, onPreview }: { launches: LaunchSummary[]; api: string; onPreview: (launch: LaunchSummary) => void }) {
+  const now = useNow();
+  const [opened, setOpened] = useState<HubFlight | null>(null);
+  const minute = Math.floor(now / 60000);
+  const upcoming = useMemo(
+    () => launches.filter((launch) => launch.vehicle.family === "starship" && isUpcoming(launch)).sort((a, b) => Date.parse(a.net) - Date.parse(b.net)).slice(0, 3),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [launches, minute],
+  );
+  const flights = useMemo(() => [...starshipHub.flights].reverse(), []);
+  const score = hubScore();
+  if (opened) return <FlightDetail flight={opened} api={api} onBack={() => setOpened(null)} />;
+  return (
+    <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
+      <H red>UPCOMING STARSHIP</H>
+      {upcoming.length ? (
+        upcoming.map((launch) => (
+          <View key={launch.id} style={[hudStyles.card, s.redCard]}>
+            <Text style={[s.title, { color: "#ff3355" }]}>{missionShortName(launch.name)}</Text>
+            <Text style={s.meta}>
+              NET {formatWhen(launch)} · {launch.pad.name}
+            </Text>
+            <Text style={s.clock}>{countdownText(launch, now)}</Text>
+            <Pressable onPress={() => onPreview(launch)} style={[s.btn, s.btnRedFill]}>
+              <Text style={[s.btnText, { color: "white" }]}>Preview flight path</Text>
+            </Pressable>
+          </View>
+        ))
+      ) : (
+        <Text style={s.meta}>No Starship flight has a NET in the feed right now.</Text>
+      )}
+      <View style={[s.split, { marginTop: 8 }]}>
+        {(
+          [
+            ["FLIGHTS", score.flights, "white"],
+            ["SUCCESS", score.success, OUTCOME_COLOR.success],
+            ["PARTIAL", score.partial, OUTCOME_COLOR.partial],
+            ["FAILURE", score.failure, OUTCOME_COLOR.failure],
+          ] as const
+        ).map(([label, value, color]) => (
+          <View key={label} style={s.tile}>
+            <Text style={[s.tileNum, { color }]}>{value}</Text>
+            <Text style={s.tileLabel}>{label}</Text>
+          </View>
+        ))}
+      </View>
+      <H>EVERY FLIGHT TEST</H>
+      {flights.map((flight) => (
+        <Pressable key={flight.flightNumber} onPress={() => setOpened(flight)} style={s.flightRow}>
+          {flight.images[0] ? (
+            <Image source={{ uri: hubImageUrl(flight.images[0].thumb, api) }} style={s.thumb} />
+          ) : (
+            <View style={[s.thumb, s.thumbNum]}>
+              <Text style={{ color: "#ff3355", fontSize: 18 }}>{flight.flightNumber}</Text>
+            </View>
+          )}
+          <View style={{ flex: 1 }}>
+            <View style={s.row}>
+              <Text style={[s.rowTitle, { color: "#ff3355" }]}>Flight {flight.flightNumber}</Text>
+              <Badge flight={flight} />
+            </View>
+            <Text style={s.rowMeta} numberOfLines={1}>
+              {day(flight.net)} · {[flight.booster, flight.ship].filter(Boolean).join(" / ")}
+            </Text>
+            <Text style={s.rowMeta2} numberOfLines={1}>
+              {flight.firsts[0]}
+            </Text>
+          </View>
+          <Text style={s.chev}>›</Text>
+        </Pressable>
+      ))}
+      <H>KEY EVENTS</H>
+      {starshipMilestones
+        .filter((item) => item.kind !== "hop")
+        .slice()
+        .reverse()
+        .map((item) => (
+          <View key={`${item.date}-${item.title}`} style={s.event}>
+            <View style={[s.dot, { backgroundColor: item.kind === "catch" ? "#ff3355" : item.kind === "license" ? "#ffc65a" : "#7ef0ff" }]} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.eventDate}>{milestoneDate(item)}</Text>
+              <Text style={s.eventTitle}>{item.title}</Text>
+              <Text style={s.rowMeta}>{item.detail}</Text>
+            </View>
+          </View>
+        ))}
+      {starshipHub.gallery.length ? <H>GALLERY</H> : null}
+      {starshipHub.gallery.length ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          {starshipHub.gallery.map((image) => (
+            <View key={image.src} style={{ width: 180 }}>
+              <Photo image={image} api={api} />
+            </View>
+          ))}
+        </ScrollView>
+      ) : null}
+      <Text style={s.fine}>Narratives and timelines: SpaceX mission pages. Dates and vehicles: Launch Library 2. Photos: Wikimedia Commons, credited per image.</Text>
+    </ScrollView>
+  );
+}
+
+/** Engineering: blueprint diagrams, specs, Raptor generations, block evolution, development steps, per-flight updates. */
+export function EngineeringPanel() {
+  const { width } = useWindowDimensions();
+  const w = Math.min(width - 48, 420);
+  return (
+    <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
+      {DIAGRAMS.map((diagram) => (
+        <View key={diagram.id} style={s.diagram}>
+          <SvgXml xml={diagram.svg} width={w} height={(w * diagram.height) / diagram.width} />
+        </View>
+      ))}
+      {starshipSpecs.map((group) => (
+        <View key={group.title} style={hudStyles.card}>
+          <Text style={s.label}>
+            {group.title.toUpperCase()} · {group.subtitle.toUpperCase()}
+          </Text>
+          {group.rows.map((row) => (
+            <View key={row.label} style={s.fact}>
+              <Text style={s.factLabel}>{row.label}</Text>
+              <Text style={s.factValue}>{row.value}</Text>
+            </View>
+          ))}
+        </View>
+      ))}
+      <H>RAPTOR GENERATIONS</H>
+      {raptorGenerations.map((row) => (
+        <View key={row.name} style={hudStyles.card}>
+          <Text style={s.rowTitle}>{row.name}</Text>
+          <Text style={s.rowMeta}>
+            Thrust {row.thrust} · Mass {row.mass}
+          </Text>
+          <Text style={s.body}>{row.notes}</Text>
+        </View>
+      ))}
+      <H>BLOCK EVOLUTION</H>
+      {blockEvolution.map((block) => (
+        <View key={block.name} style={hudStyles.card}>
+          <Text style={s.rowTitle}>{block.name}</Text>
+          <Text style={s.rowMeta}>{block.flights}</Text>
+          {block.changes.map((change) => (
+            <Text key={change} style={s.bullet}>
+              • {change}
+            </Text>
+          ))}
+        </View>
+      ))}
+      <H>DEVELOPMENT STEPS</H>
+      {starshipMilestones
+        .filter((item) => item.kind !== "license" && item.kind !== "flight")
+        .map((item) => (
+          <View key={`${item.date}-${item.title}`} style={s.event}>
+            <View style={[s.dot, { backgroundColor: "#7ef0ff" }]} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.eventDate}>{milestoneDate(item)}</Text>
+              <Text style={s.eventTitle}>{item.title}</Text>
+              <Text style={s.rowMeta}>{item.detail}</Text>
+            </View>
+          </View>
+        ))}
+      <H>HARDWARE & SOFTWARE PER FLIGHT</H>
+      {flightUpdates.map((row) => (
+        <Pressable key={row.flight} onPress={() => open(row.source.url)} style={s.update}>
+          <Text style={s.updateNum}>{row.flight}</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={s.body}>HW · {row.hardware}</Text>
+            <Text style={s.rowMeta}>SW · {row.software}</Text>
+          </View>
+        </Pressable>
+      ))}
+      <Text style={s.fine}>Specs: SpaceX Starship page. Tap a flight row to open its SpaceX mission page. Diagrams are simplified illustrations drawn for StarGlobe.</Text>
+    </ScrollView>
+  );
+}
+
+async function fetchArticles(url: string): Promise<Article[]> {
+  const response = await fetch(url);
+  if (!response.ok) return [];
+  const data = (await response.json()) as { results?: unknown[] };
+  return (data.results ?? []).map(normalizeArticle).filter((item): item is Article => Boolean(item));
+}
+
+/** SpaceX / Starship / Mars headlines straight from the Spaceflight News API, plus Mission to Mars. */
+export function NewsPanel() {
+  const [articles, setArticles] = useState<Article[] | null>(null);
+  const [filter, setFilter] = useState<"all" | "starship" | "mars">("all");
+  useEffect(() => {
+    let alive = true;
+    Promise.all([fetchArticles(STARSHIP_NEWS_URL), fetchArticles(SPACE_NEWS_URL), fetchArticles(MARS_NEWS_URL)].map((p) => p.catch(() => [] as Article[])))
+      .then((lists) => alive && setArticles(mergeSpaceNews(lists, 60)))
+      .catch(() => alive && setArticles([]));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const list = (articles ?? []).filter((item) => (filter === "all" ? true : filter === "starship" ? isStarshipStory(item) : isMarsStory(item)));
+  return (
+    <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
+      <Pressable onPress={() => open(MISSION_TO_MARS.url)} style={s.mars}>
+        <Text style={s.marsKicker}>MISSION TO MARS</Text>
+        <Text style={s.body}>{MISSION_TO_MARS.summary}</Text>
+        <Text style={[s.link, { marginTop: 6, color: "#ff9a6a" }]}>spacex.com/humanspaceflight/mars →</Text>
+      </Pressable>
+      <View style={s.seg}>
+        {(["all", "starship", "mars"] as const).map((id) => (
+          <Pressable key={id} onPress={() => setFilter(id)} style={[s.segItem, filter === id && s.segOn]}>
+            <Text style={[s.segText, filter === id && { color: "white" }]}>{id === "all" ? "SpaceX" : id === "starship" ? "Starship" : "Mars"}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {articles === null ? <Text style={s.meta}>Loading headlines…</Text> : null}
+      {articles && !list.length ? <Text style={s.meta}>No matching stories right now.</Text> : null}
+      {list.map((article) => (
+        <Pressable key={article.id} onPress={() => open(article.url)} style={s.news}>
+          {article.image ? <Image source={{ uri: article.image }} style={s.newsImg} /> : null}
+          <View style={{ flex: 1 }}>
+            <Text style={s.newsSite}>
+              {article.newsSite} · {day(article.publishedAt)}
+            </Text>
+            <Text style={s.newsTitle} numberOfLines={3}>
+              {article.title}
+            </Text>
+          </View>
+        </Pressable>
+      ))}
+      <Text style={s.fine}>Headlines from the Spaceflight News API; stories open on the publisher's site.</Text>
+    </ScrollView>
+  );
+}
+
+const s = StyleSheet.create({
+  h: { color: "rgba(126,240,255,0.85)", fontSize: 10, letterSpacing: 1.8, marginTop: 14, marginBottom: 6 },
+  back: { color: "#7ef0ff", fontSize: 14, marginBottom: 8 },
+  title: { color: "white", fontSize: 20, fontWeight: "600", marginTop: 4 },
+  meta: { color: "#93b0c4", fontSize: 12, marginTop: 2 },
+  body: { color: "rgba(255,255,255,0.9)", fontSize: 13, lineHeight: 19 },
+  para: { color: "#93b0c4", fontSize: 13, lineHeight: 19, marginBottom: 8 },
+  bullet: { color: "rgba(255,255,255,0.88)", fontSize: 13, lineHeight: 19, marginBottom: 2 },
+  label: { color: "#93b0c4", fontSize: 10, letterSpacing: 1.4, marginBottom: 4 },
+  fine: { color: "#6e8796", fontSize: 11, marginTop: 14, lineHeight: 16 },
+  link: { color: "#7ef0ff", textDecorationLine: "underline" },
+  row: { flexDirection: "row", alignItems: "center", gap: 8 },
+  split: { flexDirection: "row", gap: 8 },
+  badge: { fontSize: 9, letterSpacing: 1, borderWidth: 1, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 1, overflow: "hidden" },
+  photo: { borderRadius: 14, overflow: "hidden", borderWidth: 1, borderColor: "rgba(126,240,255,0.2)", backgroundColor: "#000", marginVertical: 8 },
+  caption: { color: "#93b0c4", fontSize: 9, paddingHorizontal: 6, paddingVertical: 4 },
+  btn: { minHeight: 40, borderRadius: 20, borderWidth: 1, borderColor: "#7ef0ff", alignItems: "center", justifyContent: "center", paddingHorizontal: 10, marginTop: 8 },
+  btnRed: { borderColor: "rgba(255,51,85,0.7)" },
+  btnRedFill: { borderColor: "#ff3355", backgroundColor: "#ff3355" },
+  btnText: { color: "#7ef0ff", fontSize: 14, fontWeight: "600" },
+  redCard: { borderColor: "rgba(255,51,85,0.5)", backgroundColor: "rgba(60,6,16,0.45)" },
+  clock: { color: "#ff3355", fontSize: 22, fontVariant: ["tabular-nums"], marginTop: 6, fontWeight: "700" },
+  tile: { flex: 1, alignItems: "center", borderWidth: 1, borderColor: "rgba(126,240,255,0.2)", borderRadius: 14, paddingVertical: 8, backgroundColor: "rgba(7,17,29,0.55)" },
+  tileNum: { fontSize: 22, fontVariant: ["tabular-nums"] },
+  tileLabel: { color: "#93b0c4", fontSize: 8, letterSpacing: 1.2 },
+  flightRow: { flexDirection: "row", alignItems: "center", gap: 10, borderWidth: 1, borderColor: "rgba(126,240,255,0.16)", borderRadius: 16, padding: 8, marginBottom: 6, backgroundColor: "rgba(7,17,29,0.55)" },
+  thumb: { width: 54, height: 54, borderRadius: 12 },
+  thumbNum: { alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "rgba(255,51,85,0.4)" },
+  rowTitle: { color: "white", fontSize: 15, fontWeight: "600" },
+  rowMeta: { color: "#93b0c4", fontSize: 12, marginTop: 2 },
+  rowMeta2: { color: "rgba(255,255,255,0.7)", fontSize: 12, marginTop: 1 },
+  chev: { color: "#93b0c4", fontSize: 18 },
+  event: { flexDirection: "row", gap: 10, marginBottom: 10 },
+  dot: { width: 8, height: 8, borderRadius: 4, marginTop: 5 },
+  eventDate: { color: "#93b0c4", fontSize: 10 },
+  eventTitle: { color: "white", fontSize: 14 },
+  tl: { flexDirection: "row", gap: 8, marginBottom: 4 },
+  tlTime: { color: "#7ef0ff", fontSize: 11, width: 72, fontVariant: ["tabular-nums"] },
+  diagram: { alignItems: "center", borderRadius: 16, overflow: "hidden", borderWidth: 1, borderColor: "rgba(126,240,255,0.3)", marginBottom: 10, backgroundColor: "#04162b" },
+  fact: { flexDirection: "row", gap: 8, marginBottom: 4 },
+  factLabel: { width: 96, color: "rgba(147,176,196,0.85)", fontSize: 12 },
+  factValue: { flex: 1, color: "rgba(255,255,255,0.92)", fontSize: 13 },
+  update: { flexDirection: "row", gap: 10, borderBottomWidth: 1, borderColor: "rgba(126,240,255,0.1)", paddingVertical: 7 },
+  updateNum: { color: "#ff3355", width: 22, fontSize: 14, fontWeight: "700" },
+  mars: { borderWidth: 1, borderColor: "rgba(255,122,69,0.55)", borderRadius: 18, padding: 14, backgroundColor: "rgba(58,18,6,0.6)", marginBottom: 10 },
+  marsKicker: { color: "#ff9a6a", fontSize: 10, letterSpacing: 2, marginBottom: 6 },
+  seg: { flexDirection: "row", gap: 4, borderWidth: 1, borderColor: "rgba(126,240,255,0.18)", borderRadius: 20, padding: 3, marginBottom: 10 },
+  segItem: { flex: 1, alignItems: "center", paddingVertical: 6, borderRadius: 16 },
+  segOn: { backgroundColor: "rgba(126,240,255,0.16)" },
+  segText: { color: "#93b0c4", fontSize: 13 },
+  news: { flexDirection: "row", gap: 10, borderWidth: 1, borderColor: "rgba(126,240,255,0.12)", borderRadius: 14, padding: 8, marginBottom: 6 },
+  newsImg: { width: 76, height: 60, borderRadius: 10 },
+  newsSite: { color: "#7ef0ff", fontSize: 10, letterSpacing: 0.8 },
+  newsTitle: { color: "rgba(255,255,255,0.92)", fontSize: 13, lineHeight: 18, marginTop: 2 },
+});

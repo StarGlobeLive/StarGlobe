@@ -11,11 +11,13 @@ export default function GlobeStage({
   selectedId,
   focusId,
   reduce,
+  replayLaunch = null,
 }: {
   launches: LaunchSummary[];
   selectedId: string | null;
   focusId: string | null;
   reduce: boolean;
+  replayLaunch?: LaunchSummary | null;
 }) {
   const spin = useRef<Spin>({ yaw: 0.4, pitch: BASE_PITCH, dist: 7, dragging: false, hold: false, holdUntil: 0, lastTouch: 0, baseDist: 7, ready: false });
   const box = useRef<HTMLDivElement>(null);
@@ -96,7 +98,7 @@ export default function GlobeStage({
         gl={{ antialias: true, alpha: false, powerPreference: "high-performance" }}
         onCreated={({ gl }) => gl.setClearColor("#03060c")}
       >
-        <GlobeScene launches={launches} selectedId={selectedId} focusId={focusId} spin={spin} reduce={reduce} />
+        <GlobeScene launches={launches} selectedId={selectedId} focusId={focusId} spin={spin} reduce={reduce} replayLaunch={replayLaunch} />
       </Canvas>
       <div className="absolute left-3 top-[76px] flex flex-col gap-2 md:left-5" onPointerDown={(event) => event.stopPropagation()}>
         <button type="button" aria-label="Zoom in" onClick={() => zoomBy(0.72)} className="grid h-9 w-9 place-items-center rounded-full border border-cyan/70 bg-ink/70 text-xl leading-none text-cyan backdrop-blur hover:bg-ink">

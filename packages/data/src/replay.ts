@@ -198,8 +198,8 @@ export function replayProfileFor(launch: Pick<LaunchSummary, "name" | "missionDe
   return FALCON_ASDS;
 }
 
-export function replayCaption(launch: Pick<LaunchSummary, "status">): "Simulated preview" | "Replay" {
-  return isFinished(launch as LaunchSummary) ? "Replay" : "Simulated preview";
+export function replayCaption(launch: Pick<LaunchSummary, "status">): "Preview flight path" | "Replay" {
+  return isFinished(launch as LaunchSummary) ? "Replay" : "Preview flight path";
 }
 
 function smooth(t: number) {

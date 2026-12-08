@@ -1,12 +1,14 @@
 "use client";
 
-import { countdownParts, formatWhen, isUpcoming, missionShortName, pad2, type LaunchSummary } from "@starglobe/data";
+import { countdownParts, formatReplayClock, formatWhen, isUpcoming, missionShortName, pad2, replayCaption, replayProfileFor, type LaunchSummary } from "@starglobe/data";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./hub-panels";
 import { LaunchDetailView, LaunchesPanel } from "./launch-panels";
+import { armReplay, getReplaySnapshot, replayClock, seekReplay, stopReplay, subscribeReplay, type ReplaySpeed } from "./replay-clock";
 
-export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/b127ae23-4243-47e5-9085-132f038d14ac";
+export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/d27130e8-3f1c-40c8-abba-4f041a94bc0f";
 
 const GlobeStage = dynamic(() => import("./globe-stage"), {
   ssr: false,
@@ -25,15 +27,25 @@ export type FlightCard = {
   shipReentry: string;
 };
 
-type TabId = "next" | "launches" | "starship" | "app" | "more";
+type TabId = "next" | "launches" | "starship" | "eng" | "news" | "app" | "more";
 const TABS: { id: TabId; label: string }[] = [
   { id: "next", label: "Next" },
   { id: "launches", label: "Launches" },
   { id: "starship", label: "Starship" },
+  { id: "eng", label: "Eng" },
+  { id: "news", label: "News" },
   { id: "app", label: "App" },
   { id: "more", label: "More" },
 ];
-const TITLES: Record<TabId, string> = { next: "NEXT LAUNCH", launches: "LAUNCHES", starship: "STARSHIP FLIGHTS", app: "GET THE APP", more: "MORE" };
+const TITLES: Record<TabId, string> = {
+  next: "NEXT LAUNCH",
+  launches: "LAUNCHES",
+  starship: "STARSHIP HUB",
+  eng: "ENGINEERING",
+  news: "NEWS · MISSION TO MARS",
+  app: "GET THE APP",
+  more: "MORE",
+};
 
 function useNow(intervalMs = 1000) {
   // 0 during prerender; the real clock starts on mount (keeps the page statically renderable).
@@ -88,6 +100,63 @@ function CountdownPill({ launch, onOpen }: { launch: LaunchSummary | null; onOpe
   );
 }
 
+/** On-globe flight path HUD: "Preview flight path" for upcoming launches, "Replay" for flown ones. */
+function PreviewHud({ launch, onClose }: { launch: LaunchSummary; onClose: () => void }) {
+  const profile = useMemo(() => replayProfileFor(launch), [launch]);
+  const snap = useSyncExternalStore(subscribeReplay, getReplaySnapshot, getReplaySnapshot);
+  const red = profile.accent === "red";
+  const caption = replayCaption(launch);
+  const speeds: ReplaySpeed[] = [1, 5, 20];
+  return (
+    <div className="absolute inset-x-2 bottom-[76px] z-20 rounded-3xl border border-cyan/25 bg-[rgba(5,12,22,0.82)] p-3 shadow-[0_0_30px_rgba(0,0,0,0.5)] backdrop-blur-xl md:inset-x-auto md:left-4 md:w-[340px]" data-ui="preview-hud">
+      <div className="flex items-center gap-2">
+        <span className={`font-mono text-[10px] tracking-[0.2em] ${red ? "text-flare" : "text-cyan"}`}>{caption.toUpperCase()}</span>
+        <span className="truncate text-xs text-mist">{missionShortName(launch.name)}</span>
+        <button type="button" onClick={onClose} aria-label="Close flight path" className="ml-auto rounded-full px-2 text-mist hover:text-white">
+          ✕
+        </button>
+      </div>
+      <div className="mt-1 flex items-end gap-3">
+        <span className={`font-mono text-2xl tabular-nums ${red ? "text-flare" : "text-cyan"}`}>{formatReplayClock(snap.tSec)}</span>
+        <span className="pb-1 text-xs text-mist">
+          {snap.altKm.toFixed(0)} km · {Math.round(snap.speedKmh).toLocaleString("en-US")} km/h
+        </span>
+      </div>
+      <div className="h-1 overflow-hidden rounded-full bg-white/10">
+        <div className={`h-full ${red ? "bg-flare" : "bg-cyan"}`} style={{ width: `${Math.min(100, (snap.tSec / profile.durationSec) * 100)}%` }} />
+      </div>
+      <p className="mt-1 min-h-[1.25rem] text-sm text-white/85">{snap.callout}</p>
+      <div className="mt-1 flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            if (replayClock.tSec >= profile.durationSec) replayClock.tSec = 0;
+            replayClock.playing = !replayClock.playing;
+            seekReplay(profile, replayClock.tSec);
+          }}
+          className="rounded-full border border-cyan/50 px-3 py-1 text-xs text-cyan"
+        >
+          {snap.playing ? "Pause" : "Play"}
+        </button>
+        {speeds.map((speed) => (
+          <button
+            key={speed}
+            type="button"
+            onClick={() => {
+              replayClock.speed = speed;
+              seekReplay(profile, replayClock.tSec);
+            }}
+            className={`rounded-full px-2.5 py-1 font-mono text-xs ${snap.speed === speed ? "bg-cyan text-ink" : "text-mist"}`}
+          >
+            {speed}x
+          </button>
+        ))}
+        <span className="ml-auto text-[10px] text-mist/70">{caption === "Replay" ? "Illustrative, approximate" : "Planned path, approximate"}</span>
+      </div>
+    </div>
+  );
+}
+
 function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <div className={`rounded-2xl border border-cyan/15 bg-white/[0.03] p-3 ${className}`}>{children}</div>;
 }
@@ -123,11 +192,12 @@ export function AppQrBlock() {
   );
 }
 
-export function AppExperience({ launches: initial, flights, world = [] }: { launches: LaunchSummary[]; flights: FlightCard[]; world?: LaunchSummary[] }) {
+export function AppExperience({ launches: initial, world = [] }: { launches: LaunchSummary[]; flights?: FlightCard[]; world?: LaunchSummary[] }) {
   const [launches, setLaunches] = useState<LaunchSummary[]>(initial);
   const [tab, setTab] = useState<TabId | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<LaunchSummary | null>(null);
+  const [preview, setPreview] = useState<LaunchSummary | null>(null);
   const reduce = useReducedMotion();
 
   useEffect(() => {
@@ -158,19 +228,34 @@ export function AppExperience({ launches: initial, flights, world = [] }: { laun
   const globeLaunches = useMemo(() => {
     const pool = upcoming.length ? upcoming : launches.slice(0, 6);
     const next = pool.slice(0, 5);
-    const selected = launches.find((launch) => launch.id === selectedId) ?? world.find((launch) => launch.id === selectedId) ?? (detail?.id === selectedId ? detail : undefined);
+    const selected =
+      launches.find((launch) => launch.id === selectedId) ??
+      world.find((launch) => launch.id === selectedId) ??
+      (detail?.id === selectedId ? detail : undefined) ??
+      (preview?.id === selectedId ? preview : undefined);
     const starship = pool.find((launch) => launch.vehicle.family === "starship");
     for (const launch of [nextLaunch, starship, selected]) {
       if (launch && !next.some((item) => item.id === launch.id)) next.unshift(launch);
     }
     return next.slice(0, 6);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nextLaunch, launches, selectedId, upcoming, world]);
+  }, [nextLaunch, launches, selectedId, upcoming, world, preview]);
   const activeId = selectedId ?? nextLaunch?.id ?? globeLaunches[0]?.id ?? null;
   const toggle = (id: TabId) => setTab((current) => (current === id ? null : id));
   const show = (launch: LaunchSummary) => {
     setSelectedId(launch.id);
     setTab(null);
+  };
+  // Upcoming: "Preview flight path" (planned track drawn progressively). Flown: "Watch replay".
+  const startPath = (launch: LaunchSummary) => {
+    setSelectedId(launch.id);
+    setPreview(launch);
+    setTab(null);
+    if (!reduce) armReplay(replayProfileFor(launch), true);
+  };
+  const stopPath = () => {
+    stopReplay();
+    setPreview(null);
   };
   const now = useNow();
 
@@ -187,18 +272,19 @@ export function AppExperience({ launches: initial, flights, world = [] }: { laun
   return (
     <main className="fixed inset-0 overflow-hidden bg-ink" data-ui="app-home">
       <h1 className="sr-only">StarGlobe, live SpaceX launch globe</h1>
-      <GlobeStage launches={globeLaunches} selectedId={activeId} focusId={selectedId} reduce={reduce} />
+      <GlobeStage launches={globeLaunches} selectedId={activeId} focusId={selectedId} reduce={reduce} replayLaunch={preview} />
       <Link href="/" className="absolute left-3 top-3 z-30 font-mono text-[10px] tracking-[0.32em] text-cyan/80 md:left-5">
         STARGLOBE
       </Link>
       <CountdownPill launch={nextLaunch} onOpen={() => setTab("next")} />
+      {preview && !tab ? <PreviewHud launch={preview} onClose={stopPath} /> : null}
 
       <section
         aria-label={tab ? TITLES[tab] : "Panel"}
         aria-hidden={!tab}
         className={`absolute z-20 flex flex-col overflow-hidden border border-cyan/20 bg-[rgba(5,12,22,0.86)] shadow-[0_0_40px_rgba(0,0,0,0.5)] backdrop-blur-xl transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none
           inset-x-2 bottom-[76px] max-h-[60dvh] rounded-3xl
-          md:inset-x-auto md:bottom-[84px] md:right-4 md:top-14 md:max-h-none md:w-[380px]
+          md:inset-x-auto md:bottom-[84px] md:right-4 md:top-14 md:max-h-none md:w-[420px]
           ${tab ? "translate-y-0 opacity-100 md:translate-x-0" : "pointer-events-none translate-y-[110%] opacity-0 md:translate-x-[110%] md:translate-y-0"}`}
       >
         <div className="flex items-center justify-between border-b border-cyan/10 px-4 py-3">
@@ -221,13 +307,16 @@ export function AppExperience({ launches: initial, flights, world = [] }: { laun
                   <div className="text-xs text-mist">{formatWhen(nextLaunch)}</div>
                 </Card>
                 <div className="flex gap-2">
+                  <button type="button" onClick={() => startPath(nextLaunch)} className="flex-1 rounded-full bg-cyan px-3 py-2 text-sm font-medium text-ink">
+                    Preview flight path
+                  </button>
                   <button type="button" onClick={() => show(nextLaunch)} className="flex-1 rounded-full border border-cyan/60 px-3 py-2 text-sm text-cyan hover:bg-cyan/10">
                     Show on globe
                   </button>
-                  <Link href={`/launches/${nextLaunch.slug}`} className="flex-1 rounded-full bg-cyan px-3 py-2 text-center text-sm font-medium text-ink">
-                    Mission file &amp; replay
-                  </Link>
                 </div>
+                <Link href={`/launches/${nextLaunch.slug}`} className="py-1 text-center text-sm text-cyan">
+                  Mission file →
+                </Link>
               </>
             ) : (
               <p className="text-sm text-mist">No upcoming launch in the feed right now.</p>
@@ -235,37 +324,14 @@ export function AppExperience({ launches: initial, flights, world = [] }: { laun
           ) : null}
           {shown === "launches" ? (
             detail ? (
-              <LaunchDetailView launch={detail} now={now} onBack={() => setDetail(null)} onShow={show} />
+              <LaunchDetailView launch={detail} now={now} onBack={() => setDetail(null)} onShow={show} onPath={startPath} />
             ) : (
               <LaunchesPanel launches={world.length ? world : launches} now={clock} onOpen={setDetail} />
             )
           ) : null}
-          {shown === "starship" ? (
-            <>
-              {flights.map((flight) => (
-                <Card key={flight.slug}>
-                  <div className="font-semibold text-flare">Flight {flight.flightNumber}</div>
-                  <div className="text-xs text-mist">
-                    {flight.when} · {flight.padName}
-                  </div>
-                  <div className="text-xs text-mist">
-                    {flight.booster ?? "Booster n/a"} · {flight.ship ?? "Ship n/a"} · {flight.status}
-                  </div>
-                  <div className="text-xs text-mist">
-                    Booster {flight.boosterRecovery} · Ship {flight.shipReentry}
-                  </div>
-                </Card>
-              ))}
-              <div className="flex gap-2">
-                <Link href="/starship" className="flex-1 rounded-full border border-cyan/50 px-3 py-2 text-center text-sm text-cyan">
-                  Starship
-                </Link>
-                <Link href="/starship/registry" className="flex-1 rounded-full border border-cyan/50 px-3 py-2 text-center text-sm text-cyan">
-                  Flight registry
-                </Link>
-              </div>
-            </>
-          ) : null}
+          {shown === "starship" ? <StarshipHubPanel launches={launches} now={now} onPreview={startPath} /> : null}
+          {shown === "eng" ? <EngineeringPanel /> : null}
+          {shown === "news" ? <NewsPanel /> : null}
           {shown === "app" ? (
             <>
               <AppQrBlock />
@@ -278,7 +344,8 @@ export function AppExperience({ launches: initial, flights, world = [] }: { laun
             <nav className="grid grid-cols-2 gap-2">
               {[
                 ["/launches", "Launches"],
-                ["/starship", "Starship"],
+                ["/starship", "Starship hub"],
+                ["/engineering", "Engineering"],
                 ["/starship/registry", "Registry"],
                 ["/vehicles", "Vehicles"],
                 ["/news", "News"],
@@ -299,7 +366,7 @@ export function AppExperience({ launches: initial, flights, world = [] }: { laun
       <p className="pointer-events-none absolute inset-x-0 bottom-[66px] z-10 text-center font-mono text-[9px] tracking-[0.18em] text-mist/60">
         STARGLOBE · Unofficial fan project, not affiliated with SpaceX
       </p>
-      <nav aria-label="Sections" className="absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 gap-1 rounded-full border border-cyan/20 bg-[rgba(5,12,22,0.62)] p-1 shadow-[0_0_24px_rgba(0,0,0,0.45)] backdrop-blur-xl" role="tablist">
+      <nav aria-label="Sections" className="absolute bottom-3 left-1/2 z-30 flex max-w-[calc(100vw-16px)] -translate-x-1/2 gap-0.5 overflow-x-auto rounded-full border border-cyan/20 bg-[rgba(5,12,22,0.62)] p-1 shadow-[0_0_24px_rgba(0,0,0,0.45)] backdrop-blur-xl [scrollbar-width:none]" role="tablist">
         {TABS.map((item) => {
           const on = tab === item.id;
           return (
@@ -309,7 +376,7 @@ export function AppExperience({ launches: initial, flights, world = [] }: { laun
               role="tab"
               aria-selected={on}
               onClick={() => toggle(item.id)}
-              className={`rounded-full px-3 py-2 text-[13px] transition-colors sm:px-4 ${on ? "bg-cyan/15 text-white" : item.id === "starship" ? "text-flare" : "text-mist hover:text-white"}`}
+              className={`shrink-0 rounded-full px-2.5 py-2 text-[13px] transition-colors sm:px-4 ${on ? "bg-cyan/15 text-white" : item.id === "starship" ? "text-flare" : "text-mist hover:text-white"}`}
             >
               {item.label}
             </button>

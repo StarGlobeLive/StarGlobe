@@ -40,11 +40,13 @@ export function CountdownPill({ launch, top, onPress }: { launch: LaunchSummary 
   );
 }
 
-export type TabId = "next" | "launches" | "registry" | "alerts";
+export type TabId = "next" | "launches" | "registry" | "eng" | "news" | "alerts";
 const TABS: { id: TabId; label: string }[] = [
   { id: "next", label: "Next" },
   { id: "launches", label: "Launches" },
   { id: "registry", label: "Starship" },
+  { id: "eng", label: "Eng" },
+  { id: "news", label: "News" },
   { id: "alerts", label: "Alerts" },
 ];
 
@@ -55,7 +57,9 @@ export function GlassTabBar({ active, bottom, onSelect }: { active: TabId | null
         const on = active === tab.id;
         return (
           <Pressable key={tab.id} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onSelect(tab.id)} style={[styles.tab, on && styles.tabOn]}>
-            <Text style={[styles.tabText, tab.id === "registry" && styles.tabRed, on && styles.tabTextOn]}>{tab.label}</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.tabText, tab.id === "registry" && styles.tabRed, on && styles.tabTextOn]}>
+              {tab.label}
+            </Text>
           </Pressable>
         );
       })}
@@ -156,13 +160,13 @@ export function NextPanel({
       </Text>
       <View style={styles.actions}>
         <Pressable onPress={onWatch} style={[styles.action, styles.actionOn]}>
-          <Text style={styles.actionTextOn}>Watch replay</Text>
+          <Text style={styles.actionTextOn}>Preview flight path</Text>
         </Pressable>
         <Pressable onPress={onShow} style={styles.action}>
           <Text style={styles.actionText}>Show on globe</Text>
         </Pressable>
       </View>
-      <Text style={styles.fine}>Illustrative replay with approximate data. Unofficial fan project, not affiliated with SpaceX.</Text>
+      <Text style={styles.fine}>The preview draws the planned path (approximate) from the pad, with landing zones. Unofficial fan project, not affiliated with SpaceX.</Text>
     </ScrollView>
   );
 }
@@ -203,8 +207,8 @@ const styles = StyleSheet.create({
   pillTime: { color: "#ff3355", flexShrink: 0, fontSize: 12, fontFamily: MONO, fontWeight: "700", fontVariant: ["tabular-nums"] },
   tabBar: {
     position: "absolute",
-    left: 14,
-    right: 14,
+    left: 10,
+    right: 10,
     height: TAB_BAR_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
@@ -216,9 +220,9 @@ const styles = StyleSheet.create({
     borderColor: "rgba(126,240,255,0.26)",
     zIndex: 60,
   },
-  tab: { flex: 1, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center" },
+  tab: { flex: 1, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", paddingHorizontal: 2 },
   tabOn: { backgroundColor: "rgba(126,240,255,0.16)" },
-  tabText: { color: "#b9d3e2", fontSize: 13 },
+  tabText: { color: "#b9d3e2", fontSize: 12 },
   tabRed: { color: "#ff6b84" },
   tabTextOn: { color: "#ffffff", fontWeight: "700" },
   panel: {

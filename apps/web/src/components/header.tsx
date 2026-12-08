@@ -8,7 +8,7 @@ const NAV = [
   ["/", "Globe"],
   ["/launches", "Launches"],
   ["/starship", "Starship"],
-  ["/starship/registry", "Registry"],
+  ["/engineering", "Engineering"],
   ["/vehicles", "Vehicles"],
   ["/news", "News"],
   ["/media", "Media"],

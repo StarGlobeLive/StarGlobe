@@ -34,3 +34,8 @@ export {
 export type { MissionMedia, MissionMediaItem, PressLink, MediaOrigin } from "./media";
 export type { StarshipFlightRecord, StarshipRegistry, RecoveryKind } from "./starship-registry";
 export { groupByProvider, providerShort, type ProviderGroup } from "./providers";
+export { starshipHub, starshipMilestones, hubScore, hubImageUrl, OUTCOME_LABEL } from "./starship-hub";
+export type { HubFlight, HubImage, HubLink, HubOutcome, Milestone, MilestoneKind, StarshipHub } from "./starship-hub";
+export { starshipSpecs, specsSource, raptorGenerations, raptorSources, blockEvolution, blockSources, flightUpdates, STACK_SVG, ENGINES_SVG, DIAGRAMS } from "./engineering";
+export type { SpecGroup, SpecRow, RaptorRow, BlockRow, FlightUpdate } from "./engineering";
+export { starglobeTake, mergeSpaceNews, isStarshipStory, isMarsStory, SPACE_NEWS_URL, STARSHIP_NEWS_URL, MARS_NEWS_URL, MISSION_TO_MARS } from "./take";

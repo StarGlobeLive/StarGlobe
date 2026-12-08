@@ -82,7 +82,7 @@ async function LaunchBody({ params }: { params: Promise<{ slug: string }> }) {
         <Link href={`/?replay=${launch.slug}`} className="rounded-full border border-cyan/30 px-3 py-2 text-sm text-cyan">
           Watch replay
         </Link>
-        <span className="text-xs text-mist">{isFinished(launch) ? "Replay" : "Simulated preview"} · Illustrative replay, approximate data</span>
+        <span className="text-xs text-mist">{isFinished(launch) ? "Replay · Illustrative replay, approximate data" : "Preview flight path · Planned path, approximate"}</span>
       </div>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[1.4fr_0.8fr]">

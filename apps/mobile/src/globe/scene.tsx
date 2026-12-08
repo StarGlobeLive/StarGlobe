@@ -422,6 +422,38 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
   const ship = useRef<THREE.Group>(null);
   const booster = useRef<THREE.Group>(null);
   const color = profile.accent === "red" ? "#ff3348" : "#7ef0ff";
+  // Flight path drawn progressively behind the ship (same altitude model as the marker).
+  const path = useMemo(() => {
+    const geometry = new THREE.BufferGeometry();
+    const positions = new Float32Array(points.length * 3);
+    points.forEach((point, index) => {
+      const v = liftVec(point.lat, point.lon, sampleReplay(profile, point.tSec).altKm);
+      positions[index * 3] = v.x;
+      positions[index * 3 + 1] = v.y;
+      positions[index * 3 + 2] = v.z;
+    });
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geometry.setDrawRange(0, 0);
+    return new THREE.Line(geometry, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false }));
+  }, [points, profile, color]);
+  useEffect(() => () => {
+    path.geometry.dispose();
+    (path.material as THREE.Material).dispose();
+  }, [path]);
+  // Planned landing zones: booster (pad/tower or offshore) and the ship's end of track.
+  const zones = useMemo(() => {
+    const sep = trackPointAt(points, profile.separationSec);
+    const back = profile.boosterReturn === "pad" || profile.boosterReturn === "catch" ? 1 : 0.4;
+    const boosterAt = { lat: sep.lat + (launch.pad.latitude - sep.lat) * back, lon: sep.lon + (launch.pad.longitude - sep.lon) * back };
+    const end = trackPointAt(points, profile.durationSec);
+    const place = (lat: number, lon: number) => {
+      const position = liftVec(lat, lon, 1.5);
+      const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), position.clone().normalize());
+      return { position, quaternion };
+    };
+    return { booster: place(boosterAt.lat, boosterAt.lon), ship: place(end.lat, end.lon), shipLands: end.altKm < 5 };
+  }, [points, profile, launch.pad.latitude, launch.pad.longitude]);
+  const drawn = useRef(-1);
   useFrame((_, delta) => {
     if (!replayClock.active) return;
     if (replayClock.playing) {
@@ -431,6 +463,12 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
     const sample = sampleReplay(profile, replayClock.tSec);
     publishReplay(sample);
     const shipPoint = trackPointAt(points, sample.tSec);
+    let count = 0;
+    while (count < points.length && points[count]!.tSec <= sample.tSec) count += 1;
+    if (count !== drawn.current) {
+      drawn.current = count;
+      path.geometry.setDrawRange(0, count);
+    }
     if (ship.current) {
       const pos = liftVec(shipPoint.lat, shipPoint.lon, sample.altKm);
       ship.current.position.copy(pos);
@@ -449,6 +487,17 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
   });
   return (
     <group>
+      <primitive object={path} />
+      <mesh position={zones.booster.position} quaternion={zones.booster.quaternion}>
+        <ringGeometry args={[0.016, 0.024, 32]} />
+        <meshBasicMaterial color="#ffb547" transparent opacity={0.9} side={THREE.DoubleSide} depthWrite={false} />
+      </mesh>
+      {zones.shipLands ? (
+        <mesh position={zones.ship.position} quaternion={zones.ship.quaternion}>
+          <ringGeometry args={[0.016, 0.024, 32]} />
+          <meshBasicMaterial color={color} transparent opacity={0.9} side={THREE.DoubleSide} depthWrite={false} />
+        </mesh>
+      ) : null}
       <group ref={ship}>
         <mesh>
           <sphereGeometry args={[0.014, 8, 8]} />

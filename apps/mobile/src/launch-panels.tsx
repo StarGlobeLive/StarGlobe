@@ -1,4 +1,4 @@
-import { formatWhen, groupByProvider, missionShortName, vehicleHue, type LaunchDetail, type LaunchSummary } from "@starglobe/data";
+import { formatWhen, groupByProvider, missionShortName, vehicleHue, type LaunchDetail, type LaunchSummary, isUpcoming, starglobeTake } from "@starglobe/data";
 import { useEffect, useMemo, useState } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { countdownText, hudStyles, useNow } from "./hud";
@@ -100,6 +100,8 @@ export function LaunchDetailPanel({
   const booster = detail?.boosters?.[0];
   const webcast = detail?.vidUrls?.[0];
   const payloads = detail?.payloads?.map((item) => item.name).filter(Boolean).join(", ");
+  const upcoming = isUpcoming(launch, now);
+  const take = starglobeTake(launch, detail, now);
   const landing = booster?.landing ? [booster.landing.type, booster.landing.location].filter(Boolean).join(" · ") || (booster.landing.attempt ? "Attempt" : "None") : null;
   return (
     <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
@@ -122,13 +124,17 @@ export function LaunchDetailPanel({
         <Fact label="Booster" value={booster ? `${booster.serial}${booster.flightNumber ? ` · flight ${booster.flightNumber}` : ""}` : null} />
         <Fact label="Landing" value={landing} />
       </View>
+      <View style={styles.take}>
+        <Text style={styles.takeKicker}>STARGLOBE TAKE</Text>
+        <Text style={styles.takeText}>{take}</Text>
+      </View>
       {launch.missionDescription ? <Text style={styles.desc}>{launch.missionDescription}</Text> : null}
       <View style={styles.actions}>
         <Pressable onPress={() => onShow(launch)} style={styles.btn}>
           <Text style={styles.btnText}>Show on globe</Text>
         </Pressable>
         <Pressable onPress={() => onWatch(launch)} style={[styles.btn, styles.btnFill]}>
-          <Text style={[styles.btnText, { color: "#03060c" }]}>Watch replay</Text>
+          <Text style={[styles.btnText, { color: "#03060c" }]}>{upcoming ? "Preview flight path" : "Watch replay"}</Text>
         </Pressable>
       </View>
       {webcast ? (
@@ -159,6 +165,9 @@ const styles = StyleSheet.create({
   fact: { flexDirection: "row", gap: 8, marginBottom: 6 },
   factLabel: { width: 78, color: "rgba(147,176,196,0.85)", fontSize: 10, letterSpacing: 1.2, paddingTop: 2 },
   factValue: { flex: 1, color: "rgba(255,255,255,0.92)", fontSize: 13 },
+  take: { borderWidth: 1, borderColor: "rgba(255,51,85,0.45)", borderRadius: 16, padding: 12, backgroundColor: "rgba(60,6,16,0.35)", marginBottom: 6 },
+  takeKicker: { color: "#ff6b84", fontSize: 10, letterSpacing: 1.8, marginBottom: 4 },
+  takeText: { color: "rgba(255,255,255,0.9)", fontSize: 13, lineHeight: 19 },
   desc: { color: "#93b0c4", fontSize: 13, lineHeight: 19, marginTop: 4 },
   actions: { flexDirection: "row", gap: 8, marginTop: 12 },
   btn: { flex: 1, minHeight: 42, borderRadius: 21, borderWidth: 1, borderColor: "#7ef0ff", alignItems: "center", justifyContent: "center", paddingHorizontal: 10, marginTop: 8 },

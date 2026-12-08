@@ -8,6 +8,7 @@ import {
   normalizeLaunch,
 } from "./normalize";
 import { approximateTrajectory } from "./trajectory";
+import { isMarsStory, isStarshipStory, MARS_NEWS_URL, mergeSpaceNews, SPACE_NEWS_URL, STARSHIP_NEWS_URL } from "./take";
 import { isRateLimit, mergeById, RateLimitError } from "./upstream";
 import type { Catalog, LaunchDetail, LaunchSummary } from "./types";
 import snapshotJson from "../snapshot/catalog.json";
@@ -174,4 +175,23 @@ export async function loadLaunchDetail(slugOrId: string): Promise<LaunchDetail |
   detail.trajectoryKind = trajectory.kind;
   detail.overflown = countriesAlong(trajectory.points);
   return detail;
+}
+
+export interface SpaceNews {
+  fetchedAt: string;
+  articles: ReturnType<typeof mergeSpaceNews>;
+  starship: ReturnType<typeof mergeSpaceNews>;
+  mars: ReturnType<typeof mergeSpaceNews>;
+}
+
+/** SpaceX / Starship / Mars headlines from the Spaceflight News API v4 (no key). */
+export async function loadSpaceNews(): Promise<SpaceNews> {
+  const [spacex, starship, mars] = await Promise.all([tryRows(SPACE_NEWS_URL, 1), tryRows(STARSHIP_NEWS_URL, 1), tryRows(MARS_NEWS_URL, 1)]);
+  const all = mergeSpaceNews([articlesOf(starship ?? []), articlesOf(spacex ?? []), articlesOf(mars ?? [])], 60);
+  return {
+    fetchedAt: new Date().toISOString(),
+    articles: all,
+    starship: all.filter(isStarshipStory).slice(0, 20),
+    mars: all.filter(isMarsStory).slice(0, 12),
+  };
 }

@@ -1,11 +1,11 @@
-import { formatWhen, isUpcoming, missionShortName, vehicleHue, type LaunchSummary, type StarshipFlightRecord } from "@starglobe/data";
+import { isUpcoming, type LaunchSummary } from "@starglobe/data";
 import { fallbackUpcoming } from "@starglobe/data/fallback";
-import { starshipRegistrySnapshot } from "@starglobe/data/registry";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { CountdownPill, GlassTabBar, GlidePanel, hudStyles, NextPanel, TAB_BAR_HEIGHT, useNow, type TabId } from "./src/hud";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { CountdownPill, GlassTabBar, GlidePanel, NextPanel, TAB_BAR_HEIGHT, useNow, type TabId } from "./src/hud";
+import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./src/hub-panels";
 import { getInsets } from "./src/insets";
 import { AlertsPanel } from "./src/alerts-panel";
 import { LaunchDetailPanel, ProviderList } from "./src/launch-panels";
@@ -28,7 +28,7 @@ function loadGlobeView(): GlobeViewType | null {
 
 const API = (process.env.EXPO_PUBLIC_API_BASE ?? "https://star-globe.vercel.app").replace(/\/$/, "");
 
-const TITLES: Record<TabId, string> = { next: "NEXT LAUNCH", launches: "LAUNCHES", registry: "STARSHIP FLIGHTS", alerts: "ALERTS" };
+const TITLES: Record<TabId, string> = { next: "NEXT LAUNCH", launches: "LAUNCHES", registry: "STARSHIP HUB", eng: "ENGINEERING", news: "NEWS · MISSION TO MARS", alerts: "ALERTS" };
 
 type GlobeSlotProps = {
   launches: LaunchSummary[];
@@ -51,7 +51,6 @@ function GlobeSlot(props: GlobeSlotProps) {
 export default function App() {
   const [tab, setTab] = useState<TabId | null>(null);
   const [launches, setLaunches] = useState<LaunchSummary[]>(fallbackUpcoming);
-  const [flights, setFlights] = useState<StarshipFlightRecord[]>(starshipRegistrySnapshot.flights);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [world, setWorld] = useState<LaunchSummary[]>([]);
   const [detail, setDetail] = useState<LaunchSummary | null>(null);
@@ -65,14 +64,11 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      fetch(`${API}/api/catalog`).then((response) => response.json()),
-      fetch(`${API}/api/starship`).then((response) => response.json()),
-    ])
-      .then(([catalog, registry]) => {
+    fetch(`${API}/api/catalog`)
+      .then((response) => response.json())
+      .then((catalog: { launches?: LaunchSummary[] }) => {
         if (cancelled) return;
         if (Array.isArray(catalog.launches) && catalog.launches.length) setLaunches(catalog.launches);
-        if (Array.isArray(registry.flights) && registry.flights.length) setFlights(registry.flights);
       })
       .catch(() => undefined);
     return () => {
@@ -194,23 +190,18 @@ export default function App() {
             }
             return <ProviderList launches={world.length ? world : safeLaunches} onOpen={setDetail} />;
           }
+          if (shown === "eng") return <EngineeringPanel />;
+          if (shown === "news") return <NewsPanel />;
           return (
-            <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
-              {flights.map((flight) => (
-                <View key={flight.id} style={hudStyles.card}>
-                  <Text style={[hudStyles.title, hudStyles.red]}>Flight {flight.flightNumber}</Text>
-                  <Text style={hudStyles.meta}>
-                    {formatWhen(flight)} · {flight.padName}
-                  </Text>
-                  <Text style={hudStyles.meta}>
-                    {flight.boosterSerial ?? "Booster n/a"} · {flight.shipSerial ?? "Ship n/a"} · {flight.status.abbrev}
-                  </Text>
-                  <Text style={hudStyles.meta}>
-                    Booster {flight.boosterRecovery.kind} · Ship {flight.shipReentry.kind} · approximate track
-                  </Text>
-                </View>
-              ))}
-            </ScrollView>
+            <StarshipHubPanel
+              launches={safeLaunches}
+              api={API}
+              onPreview={(launch) => {
+                setSelectedId(launch.id);
+                setWatching(true);
+                setTab(null);
+              }}
+            />
           );
         }}
       </GlidePanel>

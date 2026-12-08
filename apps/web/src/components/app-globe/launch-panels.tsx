@@ -1,6 +1,6 @@
 "use client";
 
-import { countdownParts, formatWhen, groupByProvider, missionShortName, pad2, type LaunchDetail, type LaunchSummary } from "@starglobe/data";
+import { countdownParts, formatWhen, groupByProvider, isUpcoming, missionShortName, pad2, starglobeTake, type LaunchDetail, type LaunchSummary } from "@starglobe/data";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
@@ -76,7 +76,19 @@ function Fact({ label, value }: { label: string; value: string | null | undefine
 }
 
 /** One launch: mission, rocket, pad, NET and countdown, status, description, orbit, customers, booster and webcast. */
-export function LaunchDetailView({ launch, now, onBack, onShow }: { launch: LaunchSummary; now: number; onBack: () => void; onShow: (launch: LaunchSummary) => void }) {
+export function LaunchDetailView({
+  launch,
+  now,
+  onBack,
+  onShow,
+  onPath,
+}: {
+  launch: LaunchSummary;
+  now: number;
+  onBack: () => void;
+  onShow: (launch: LaunchSummary) => void;
+  onPath?: (launch: LaunchSummary) => void;
+}) {
   const spacex = launch.provider === "SpaceX";
   const [detail, setDetail] = useState<LaunchDetail | null>(null);
   useEffect(() => {
@@ -96,6 +108,8 @@ export function LaunchDetailView({ launch, now, onBack, onShow }: { launch: Laun
   const booster = detail?.boosters?.[0];
   const webcast = detail?.vidUrls?.[0];
   const payloads = detail?.payloads?.map((p) => p.name).filter(Boolean).join(", ");
+  const upcoming = isUpcoming(launch, now || Date.now());
+  const take = useMemo(() => starglobeTake(launch, detail, now || Date.now()), [launch, detail, now]);
   return (
     <div className="grid gap-3" data-ui="launch-detail">
       <button type="button" onClick={onBack} className="justify-self-start text-sm text-cyan">
@@ -121,14 +135,25 @@ export function LaunchDetailView({ launch, now, onBack, onShow }: { launch: Laun
         <Fact label="Booster" value={booster ? `${booster.serial}${booster.flightNumber ? ` · flight ${booster.flightNumber}` : ""}` : null} />
         <Fact label="Landing" value={booster?.landing ? [booster.landing.type, booster.landing.location].filter(Boolean).join(" · ") || (booster.landing.attempt ? "Attempt" : "None") : null} />
       </div>
+      <div className="rounded-2xl border border-flare/40 bg-gradient-to-br from-flare/[0.08] to-transparent p-3" data-ui="starglobe-take">
+        <div className="font-mono text-[10px] tracking-[0.22em] text-flare">STARGLOBE TAKE</div>
+        <p className="mt-1 text-sm leading-relaxed text-white/90" suppressHydrationWarning>
+          {take}
+        </p>
+      </div>
       {launch.missionDescription ? <p className="text-sm leading-relaxed text-mist">{launch.missionDescription}</p> : null}
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => onShow(launch)} className="flex-1 rounded-full border border-cyan/60 px-3 py-2 text-sm text-cyan hover:bg-cyan/10">
           Show on globe
         </button>
+        {onPath ? (
+          <button type="button" onClick={() => onPath(launch)} className="flex-1 rounded-full bg-cyan px-3 py-2 text-center text-sm font-medium text-ink">
+            {upcoming ? "Preview flight path" : "Watch replay"}
+          </button>
+        ) : null}
         {spacex ? (
-          <Link href={`/launches/${launch.slug}`} className="flex-1 rounded-full bg-cyan px-3 py-2 text-center text-sm font-medium text-ink">
-            Watch replay
+          <Link href={`/launches/${launch.slug}`} className="flex-1 rounded-full border border-cyan/40 px-3 py-2 text-center text-sm text-cyan">
+            Mission file
           </Link>
         ) : null}
         {webcast ? (

@@ -188,7 +188,10 @@ function MobileReplayHud({
   const speeds: ReplaySpeed[] = [1, 5, 20];
   return (
     <View style={[styles.hud, { bottom }]}>
-      <Text style={styles.hudKicker}>{replayCaption(launch).toUpperCase()}</Text>
+      <Text style={styles.hudKicker}>
+        {replayCaption(launch).toUpperCase()}
+        {replayCaption(launch) === "Replay" ? " · ILLUSTRATIVE" : " · PLANNED, APPROXIMATE"}
+      </Text>
       {reduce ? (
         profile.events.map((event) => (
           <Text key={event.id} style={styles.hudMeta}>
