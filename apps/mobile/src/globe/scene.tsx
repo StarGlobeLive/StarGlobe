@@ -30,6 +30,8 @@ export type Spin = {
   dist: number;
   dragging: boolean;
   hold: boolean;
+  holdUntil: number;
+  resumeAt: number;
 };
 
 type PointerLike = {
@@ -405,19 +407,22 @@ function Rig({
   const stamp = useRef(0);
   useFrame((_, delta) => {
     const state = spin.current;
-    if (focus && focusKey !== lastKey.current) {
-      lastKey.current = focusKey;
-      state.hold = true;
-    }
     if (!focus) lastKey.current = "";
     const step = 1 - Math.pow(0.04, delta);
+    const now = Date.now();
+    if (focus && focusKey !== lastKey.current) {
+      lastKey.current = focusKey;
+      state.holdUntil = now + 2200;
+      state.hold = true;
+    }
     if (state.dragging) {
       state.hold = false;
-    } else if (focus && state.hold) {
+    } else if (focus && state.hold && now < state.holdUntil) {
       const target = viewAngles(focus.lat, focus.lon);
       state.yaw = lerpAngle(state.yaw, target.yaw, step);
       state.pitch += (target.pitch - state.pitch) * step;
-    } else if (!reduce) {
+    } else if (now >= state.resumeAt && !reduce) {
+      state.hold = false;
       state.yaw += delta * 0.1;
     }
     const dist = state.dist;
@@ -518,10 +523,12 @@ export function GlobeScene({
         }}
         onPointerUp={() => {
           spin.current.dragging = false;
+          spin.current.resumeAt = Date.now() + 3500;
           last.current = null;
         }}
         onPointerLeave={() => {
           spin.current.dragging = false;
+          spin.current.resumeAt = Date.now() + 3500;
           last.current = null;
         }}
       >

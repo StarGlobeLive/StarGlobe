@@ -1,10 +1,12 @@
-import { formatWhen, isUpcoming, missionShortName, tickerLaunches, vehicleHue, type LaunchSummary, type StarshipFlightRecord } from "@starglobe/data";
+import { formatWhen, isUpcoming, missionShortName, vehicleHue, type LaunchSummary, type StarshipFlightRecord } from "@starglobe/data";
 import { fallbackUpcoming } from "@starglobe/data/fallback";
 import { starshipRegistrySnapshot } from "@starglobe/data/registry";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { CountdownPill, GlassTabBar, GlidePanel, hudStyles, NextPanel, TAB_BAR_HEIGHT, type TabId } from "./src/hud";
+import { getInsets } from "./src/insets";
 import { AlertsPanel } from "./src/alerts-panel";
 import { FallbackGlobe } from "./src/globe/fallback-globe";
 import { loadPrefs, reconcileReminders } from "./src/reminders";
@@ -23,23 +25,35 @@ function loadGlobeView(): GlobeViewType | null {
   return globeView;
 }
 
-type Tab = "launches" | "registry" | "alerts";
-
 const API = (process.env.EXPO_PUBLIC_API_BASE ?? "https://star-globe.vercel.app").replace(/\/$/, "");
 
-function GlobeSlot(props: { launches: LaunchSummary[]; selectedId: string | null; height: number }) {
+const TITLES: Record<TabId, string> = { next: "NEXT LAUNCH", launches: "LAUNCHES", registry: "STARSHIP FLIGHTS", alerts: "ALERTS" };
+
+type GlobeSlotProps = {
+  launches: LaunchSummary[];
+  selectedId: string | null;
+  width: number;
+  height: number;
+  topInset: number;
+  bottomInset: number;
+  watching: boolean;
+  onWatchingChange: (value: boolean) => void;
+};
+
+function GlobeSlot(props: GlobeSlotProps) {
   const GlobeView = useMemo(loadGlobeView, []);
   if (!GlobeView) return <FallbackGlobe launches={props.launches} height={props.height} />;
-  return <GlobeView launches={props.launches} selectedId={props.selectedId} height={props.height} />;
+  return <GlobeView {...props} />;
 }
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>("launches");
+  const [tab, setTab] = useState<TabId | null>(null);
   const [launches, setLaunches] = useState<LaunchSummary[]>(fallbackUpcoming);
   const [flights, setFlights] = useState<StarshipFlightRecord[]>(starshipRegistrySnapshot.flights);
-  const [note, setNote] = useState("Loading the launch feed");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const { height } = useWindowDimensions();
+  const [watching, setWatching] = useState(false);
+  const { width, height } = useWindowDimensions();
+  const insets = getInsets();
 
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => undefined);
@@ -55,11 +69,8 @@ export default function App() {
         if (cancelled) return;
         if (Array.isArray(catalog.launches) && catalog.launches.length) setLaunches(catalog.launches);
         if (Array.isArray(registry.flights) && registry.flights.length) setFlights(registry.flights);
-        setNote(catalog.source === "live" ? "Live Launch Library feed" : "Cached Launch Library feed");
       })
-      .catch(() => {
-        if (!cancelled) setNote("Live feed unavailable. Showing the shared snapshot.");
-      });
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -76,106 +87,108 @@ export default function App() {
     () => safeLaunches.filter((launch) => isUpcoming(launch)).slice().sort((a, b) => Date.parse(a.net) - Date.parse(b.net)),
     [safeLaunches],
   );
-  const ticker = tickerLaunches(safeLaunches);
+  const nextLaunch = useMemo(() => {
+    const precise = upcoming.find((launch) => launch.netPrecision === "SEC" || launch.netPrecision === "MIN" || launch.netPrecision === "HR");
+    return precise ?? upcoming[0] ?? safeLaunches[0] ?? null;
+  }, [safeLaunches, upcoming]);
   const globeLaunches = useMemo(() => {
     const pool = upcoming.length ? upcoming : safeLaunches.slice(0, 6);
     const next = pool.slice(0, 5);
     const selected = safeLaunches.find((launch) => launch.id === selectedId);
     const starship = pool.find((launch) => launch.vehicle.family === "starship");
-    for (const launch of [starship, selected]) {
+    for (const launch of [nextLaunch, starship, selected]) {
       if (launch && !next.some((item) => item.id === launch.id)) next.unshift(launch);
     }
     return next.slice(0, 6);
-  }, [safeLaunches, selectedId, upcoming]);
-  const activeId = selectedId ?? globeLaunches[0]?.id ?? null;
-  const globeHeight = Math.max(230, Math.min(340, Math.round(height * 0.36)));
+  }, [nextLaunch, safeLaunches, selectedId, upcoming]);
+  const activeId = selectedId ?? nextLaunch?.id ?? globeLaunches[0]?.id ?? null;
+
+  const tabBottom = Math.max(insets.bottom, 10);
+  const panelBottom = tabBottom + TAB_BAR_HEIGHT + 10;
+  const panelHeight = Math.round(Math.min(height * 0.6, height - insets.top - panelBottom - 50));
+  const toggle = (next: TabId) => setTab((current) => (current === next ? null : next));
 
   return (
     <View style={styles.root}>
       <StatusBar style="light" />
-      <Text style={styles.kicker}>STARGLOBE</Text>
-      <Text style={styles.disclaimer}>Unofficial fan project, not affiliated with SpaceX</Text>
-      <Text style={styles.note}>{note}</Text>
-      {tab === "launches" ? <GlobeSlot launches={globeLaunches} selectedId={activeId} height={globeHeight} /> : null}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.ticker}>
-        {(ticker.length ? ticker : safeLaunches.slice(0, 6)).map((launch) => (
-          <Text key={launch.id} style={[styles.tick, vehicleHue(launch.vehicle.family) === "red" && styles.red]}>
-            {missionShortName(launch.name)} · {formatWhen(launch)}
-          </Text>
-        ))}
-      </ScrollView>
-      <View style={styles.tabs}>
-        <TabButton label="Launches" on={tab === "launches"} onPress={() => setTab("launches")} />
-        <TabButton label="Registry" on={tab === "registry"} onPress={() => setTab("registry")} />
-        <TabButton label="Alerts" on={tab === "alerts"} onPress={() => setTab("alerts")} />
+      <View style={StyleSheet.absoluteFill}>
+        <GlobeSlot
+          launches={globeLaunches}
+          selectedId={activeId}
+          width={width}
+          height={height}
+          topInset={insets.top}
+          bottomInset={panelBottom + 4}
+          watching={watching}
+          onWatchingChange={setWatching}
+        />
       </View>
-      {tab === "alerts" ? (
-        <AlertsPanel launches={safeLaunches} />
-      ) : (
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.list}>
-          {tab === "launches"
-            ? (upcoming.length ? upcoming : safeLaunches).slice(0, 40).map((launch) => {
-                const on = launch.id === activeId;
-                return (
-                  <Pressable key={launch.id} onPress={() => setSelectedId(launch.id)} style={[styles.card, on && styles.cardOn]}>
-                    <Text style={[styles.title, vehicleHue(launch.vehicle.family) === "red" && styles.red]}>{missionShortName(launch.name)}</Text>
-                    <Text style={styles.meta}>
-                      {formatWhen(launch)} · {launch.pad.name} · {launch.status.abbrev}
-                    </Text>
-                  </Pressable>
-                );
-              })
-            : flights.map((flight) => (
-                <View key={flight.id} style={styles.card}>
-                  <Text style={[styles.title, styles.red]}>Flight {flight.flightNumber}</Text>
-                  <Text style={styles.meta}>
+      <Text pointerEvents="none" style={[styles.legal, { bottom: tabBottom + TAB_BAR_HEIGHT + 4 }]}>
+        STARGLOBE · Unofficial fan project, not affiliated with SpaceX
+      </Text>
+      <CountdownPill launch={nextLaunch} top={insets.top} onPress={() => setTab("next")} />
+      <GlidePanel active={tab} height={panelHeight} bottom={panelBottom} titles={TITLES} onClose={() => setTab(null)}>
+        {(shown) => {
+          if (shown === "next") {
+            return (
+              <NextPanel
+                launch={nextLaunch}
+                onShow={() => {
+                  if (nextLaunch) setSelectedId(nextLaunch.id);
+                  setTab(null);
+                }}
+                onWatch={() => {
+                  if (nextLaunch) setSelectedId(nextLaunch.id);
+                  setWatching(true);
+                  setTab(null);
+                }}
+              />
+            );
+          }
+          if (shown === "alerts") return <AlertsPanel launches={safeLaunches} />;
+          if (shown === "launches") {
+            return (
+              <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
+                {(upcoming.length ? upcoming : safeLaunches).slice(0, 40).map((launch) => {
+                  const on = launch.id === activeId;
+                  return (
+                    <Pressable key={launch.id} onPress={() => setSelectedId(launch.id)} style={[hudStyles.card, on && hudStyles.cardOn]}>
+                      <Text style={[hudStyles.title, vehicleHue(launch.vehicle.family) === "red" && hudStyles.red]}>{missionShortName(launch.name)}</Text>
+                      <Text style={hudStyles.meta}>
+                        {formatWhen(launch)} · {launch.pad.name} · {launch.status.abbrev}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            );
+          }
+          return (
+            <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
+              {flights.map((flight) => (
+                <View key={flight.id} style={hudStyles.card}>
+                  <Text style={[hudStyles.title, hudStyles.red]}>Flight {flight.flightNumber}</Text>
+                  <Text style={hudStyles.meta}>
                     {formatWhen(flight)} · {flight.padName}
                   </Text>
-                  <Text style={styles.meta}>
+                  <Text style={hudStyles.meta}>
                     {flight.boosterSerial ?? "Booster n/a"} · {flight.shipSerial ?? "Ship n/a"} · {flight.status.abbrev}
                   </Text>
-                  <Text style={styles.meta}>
+                  <Text style={hudStyles.meta}>
                     Booster {flight.boosterRecovery.kind} · Ship {flight.shipReentry.kind} · approximate track
                   </Text>
                 </View>
               ))}
-        </ScrollView>
-      )}
+            </ScrollView>
+          );
+        }}
+      </GlidePanel>
+      <GlassTabBar active={tab} bottom={insets.bottom} onSelect={toggle} />
     </View>
   );
 }
 
-function TabButton({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
-  return (
-    <Pressable onPress={onPress} style={[styles.tab, on && styles.tabOn]}>
-      <Text style={styles.tabText}>{label}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#03060c", paddingTop: 54, paddingHorizontal: 16, overflow: "hidden" },
-  kicker: { color: "#7ef0ff", letterSpacing: 3, fontSize: 12 },
-  note: { color: "#93b0c4", marginTop: 4, marginBottom: 8 },
-  ticker: { minHeight: 28, maxHeight: 36, marginTop: 8, marginBottom: 8 },
-  tick: { color: "#7ef0ff", marginRight: 18, fontSize: 14, lineHeight: 22 },
-  red: { color: "#ff3355" },
-  tabs: { flexDirection: "row", gap: 8, marginBottom: 10 },
-  tab: { borderRadius: 999, borderWidth: 1, borderColor: "#245", paddingHorizontal: 14, paddingVertical: 6 },
-  tabOn: { backgroundColor: "#123", borderColor: "#7ef0ff" },
-  tabText: { color: "#e9f6ff" },
-  scroll: { flex: 1, minHeight: 0 },
-  list: { paddingBottom: 16 },
-  card: {
-    borderWidth: 1,
-    borderColor: "rgba(126,240,255,0.28)",
-    borderRadius: 18,
-    padding: 14,
-    marginBottom: 8,
-    backgroundColor: "rgba(7,17,29,0.62)",
-  },
-  cardOn: { borderColor: "#7ef0ff" },
-  title: { color: "white", fontSize: 17 },
-  meta: { color: "#93b0c4", marginTop: 4 },
-  disclaimer: { color: "#6e8796", fontSize: 12, marginTop: 4, marginBottom: 2 },
+  root: { flex: 1, backgroundColor: "#03060c", overflow: "hidden" },
+  legal: { position: "absolute", alignSelf: "center", color: "rgba(147,176,196,0.55)", fontSize: 10, letterSpacing: 0.5 },
 });

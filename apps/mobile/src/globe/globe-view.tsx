@@ -22,19 +22,28 @@ class GlobeBoundary extends Component<{ children: ReactNode; fallback: ReactNode
 export function GlobeView({
   launches,
   selectedId,
+  width,
   height,
+  topInset,
+  bottomInset,
+  watching,
+  onWatchingChange,
 }: {
   launches: LaunchSummary[];
   selectedId: string | null;
+  width: number;
   height: number;
+  topInset: number;
+  bottomInset: number;
+  watching: boolean;
+  onWatchingChange: (value: boolean) => void;
 }) {
-  const spin = useRef<Spin>({ yaw: 0.4, pitch: 1.15, dist: 3.55, dragging: false, hold: false });
+  const spin = useRef<Spin>({ yaw: 0.4, pitch: 1.15, dist: 3.55, dragging: false, hold: false, holdUntil: 0, resumeAt: 0 });
   const [failed, setFailed] = useState(false);
   const [reduce, setReduce] = useState(false);
   const tracked = useMemo(() => launches.slice(0, 4), [launches]);
   const labels = useMobileLabels();
   const selected = launches.find((launch) => launch.id === selectedId) ?? null;
-  const [watching, setWatching] = useState(false);
   const profile = selected ? replayProfileFor(selected) : null;
 
   useEffect(() => {
@@ -51,6 +60,11 @@ export function GlobeView({
   }, []);
 
   useEffect(() => {
+    if (watching && profile && !reduce) armReplay(profile, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watching]);
+
+  useEffect(() => {
     const timer = setTimeout(() => {
       if (Platform.OS === "web" && typeof document !== "undefined" && !document.querySelector("canvas")) setFailed(true);
     }, 4000);
@@ -61,7 +75,7 @@ export function GlobeView({
 
   return (
     <GlobeBoundary fallback={<FallbackGlobe launches={tracked} height={height} />}>
-      <View style={[styles.stage, { height }]}>
+      <View style={[styles.stage, { width, height }]}>
         <Canvas
           style={{ flex: 1 }}
           camera={{ position: [0.2, 0.42, 3.9], fov: 38, near: 0.01, far: 60 }}
@@ -72,7 +86,7 @@ export function GlobeView({
         >
           <GlobeScene launches={tracked} selectedId={selectedId} spin={spin} reduce={reduce} replayLaunch={watching && !reduce ? selected : null} />
         </Canvas>
-        <View style={styles.zoom} pointerEvents="box-none">
+        <View style={[styles.zoom, { top: topInset + 52 }]} pointerEvents="box-none">
           <Pressable
             accessibilityLabel="Zoom in"
             onPress={() => {
@@ -98,8 +112,8 @@ export function GlobeView({
             style={[
               styles.pill,
               {
-                left: Math.max(8, Math.min(label.x, 280)),
-                top: Math.max(8, Math.min(label.y, height - 36)),
+                left: Math.max(8, Math.min(label.x, width - 120)),
+                top: Math.max(topInset + 48, Math.min(label.y, height - bottomInset - 60)),
                 opacity: label.opacity,
               },
             ]}
@@ -108,20 +122,7 @@ export function GlobeView({
             <Text style={[styles.pillText, label.hot && styles.pillHot]}>{label.name}</Text>
           </Pressable>
         ))}
-        {selected && !watching ? (
-          <Pressable
-            style={styles.watch}
-            onPress={() => {
-              if (!profile) return;
-              setWatching(true);
-              if (!reduce) armReplay(profile, true);
-            }}
-          >
-            <Text style={styles.watchText}>Watch replay</Text>
-          </Pressable>
-        ) : null}
-        {watching && selected && profile ? <MobileReplayHud launch={selected} reduce={reduce} onClose={() => { stopReplay(); setWatching(false); }} /> : null}
-        <Text style={styles.caption}>Starship red · Falcon cyan · approximate tracks</Text>
+        {watching && selected && profile ? <MobileReplayHud launch={selected} reduce={reduce} bottom={bottomInset} onClose={() => { stopReplay(); onWatchingChange(false); }} /> : null}
       </View>
     </GlobeBoundary>
   );
@@ -130,10 +131,12 @@ export function GlobeView({
 function MobileReplayHud({
   launch,
   reduce,
+  bottom,
   onClose,
 }: {
   launch: LaunchSummary;
   reduce: boolean;
+  bottom: number;
   onClose: () => void;
 }) {
   const profile = replayProfileFor(launch);
@@ -141,7 +144,7 @@ function MobileReplayHud({
   const accent = profile.accent === "red" ? "#ff3348" : "#7ef0ff";
   const speeds: ReplaySpeed[] = [1, 5, 20];
   return (
-    <View style={styles.hud}>
+    <View style={[styles.hud, { bottom }]}>
       <Text style={styles.hudKicker}>{replayCaption(launch).toUpperCase()}</Text>
       {reduce ? (
         profile.events.map((event) => (
@@ -205,8 +208,8 @@ function MobileReplayHud({
 }
 
 const styles = StyleSheet.create({
-  stage: { borderRadius: 18, overflow: "hidden", borderWidth: 1, borderColor: "#16485a", backgroundColor: "#03060c" },
-  zoom: { position: "absolute", right: 10, top: 10, gap: 8 },
+  stage: { overflow: "hidden", backgroundColor: "#03060c" },
+  zoom: { position: "absolute", right: 12, gap: 8 },
   zoomButton: {
     width: 36,
     height: 36,
@@ -255,7 +258,6 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 8,
     right: 8,
-    bottom: 28,
     padding: 10,
     borderRadius: 16,
     backgroundColor: "rgba(7,17,29,0.82)",
