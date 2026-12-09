@@ -31,6 +31,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SvgXml } from "react-native-svg";
 import { countdownText, hudStyles, useNow } from "./hud";
+import { Push, Segmented, tap, C } from "./ui";
 
 const open = (url: string) => Linking.openURL(url).catch(() => undefined);
 const OUTCOME_COLOR = { success: "#5ee6a0", partial: "#ffc65a", failure: "#ff6b84" } as const;
@@ -156,6 +157,7 @@ function FlightDetail({ flight, api, onBack }: { flight: HubFlight; api: string;
 export function StarshipHubPanel({ launches, api, onPreview }: { launches: LaunchSummary[]; api: string; onPreview: (launch: LaunchSummary) => void }) {
   const now = useNow();
   const [opened, setOpened] = useState<HubFlight | null>(null);
+  const [sub, setSub] = useState<"flights" | "events" | "gallery">("flights");
   const minute = Math.floor(now / 60000);
   const upcoming = useMemo(
     () => launches.filter((launch) => launch.vehicle.family === "starship" && isUpcoming(launch)).sort((a, b) => Date.parse(a.net) - Date.parse(b.net)).slice(0, 3),
@@ -164,7 +166,7 @@ export function StarshipHubPanel({ launches, api, onPreview }: { launches: Launc
   );
   const flights = useMemo(() => [...starshipHub.flights].reverse(), []);
   const score = hubScore();
-  if (opened) return <FlightDetail flight={opened} api={api} onBack={() => setOpened(null)} />;
+  if (opened) return <Push id={`f${opened.flightNumber}`} style={{ flex: 1 }}><FlightDetail flight={opened} api={api} onBack={() => setOpened(null)} /></Push>;
   return (
     <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
       <H red>UPCOMING STARSHIP</H>
@@ -199,9 +201,13 @@ export function StarshipHubPanel({ launches, api, onPreview }: { launches: Launc
           </View>
         ))}
       </View>
-      <H>EVERY FLIGHT TEST</H>
+      <View style={{ marginTop: 14 }}>
+        <Segmented options={[{ id: "flights", label: "Flights" }, { id: "events", label: "Key events" }, { id: "gallery", label: "Gallery" }]} value={sub} onChange={setSub} />
+      </View>
+      {sub === "flights" ? (
+        <Push id="flights">
       {flights.map((flight) => (
-        <Pressable key={flight.flightNumber} onPress={() => setOpened(flight)} style={s.flightRow}>
+        <Pressable key={flight.flightNumber} onPress={() => { tap("light"); setOpened(flight); }} style={s.flightRow}>
           {flight.images[0] ? (
             <Image source={{ uri: hubImageUrl(flight.images[0].thumb, api) }} style={s.thumb} />
           ) : (
@@ -224,7 +230,10 @@ export function StarshipHubPanel({ launches, api, onPreview }: { launches: Launc
           <Text style={s.chev}>›</Text>
         </Pressable>
       ))}
-      <H>KEY EVENTS</H>
+        </Push>
+      ) : null}
+      {sub === "events" ? (
+        <Push id="events">
       {starshipMilestones
         .filter((item) => item.kind !== "hop")
         .slice()
@@ -239,7 +248,10 @@ export function StarshipHubPanel({ launches, api, onPreview }: { launches: Launc
             </View>
           </View>
         ))}
-      {starshipHub.gallery.length ? <H>GALLERY</H> : null}
+        </Push>
+      ) : null}
+      {sub === "gallery" ? (
+        <Push id="gallery">
       {starshipHub.gallery.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
           {starshipHub.gallery.map((image) => (
@@ -249,82 +261,122 @@ export function StarshipHubPanel({ launches, api, onPreview }: { launches: Launc
           ))}
         </ScrollView>
       ) : null}
+        </Push>
+      ) : null}
       <Text style={s.fine}>Narratives and timelines: SpaceX mission pages. Dates and vehicles: Launch Library 2. Photos: Wikimedia Commons, credited per image.</Text>
     </ScrollView>
   );
 }
 
-/** Engineering: blueprint diagrams, specs, Raptor generations, block evolution, development steps, per-flight updates. */
+type EngTab = "overview" | "blueprints" | "raptor" | "timeline" | "flights";
+
+/** Engineering, split into iOS-style segments: Overview, Blueprints, Raptor, Timeline, Flights. */
 export function EngineeringPanel() {
   const { width } = useWindowDimensions();
   const w = Math.min(width - 48, 420);
+  const [tab, setTab] = useState<EngTab>("overview");
   return (
-    <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
-      {DIAGRAMS.map((diagram) => (
-        <View key={diagram.id} style={s.diagram}>
-          <SvgXml xml={diagram.svg} width={w} height={(w * diagram.height) / diagram.width} />
-        </View>
-      ))}
-      {starshipSpecs.map((group) => (
-        <View key={group.title} style={hudStyles.card}>
-          <Text style={s.label}>
-            {group.title.toUpperCase()} · {group.subtitle.toUpperCase()}
-          </Text>
-          {group.rows.map((row) => (
-            <View key={row.label} style={s.fact}>
-              <Text style={s.factLabel}>{row.label}</Text>
-              <Text style={s.factValue}>{row.value}</Text>
-            </View>
-          ))}
-        </View>
-      ))}
-      <H>RAPTOR GENERATIONS</H>
-      {raptorGenerations.map((row) => (
-        <View key={row.name} style={hudStyles.card}>
-          <Text style={s.rowTitle}>{row.name}</Text>
-          <Text style={s.rowMeta}>
-            Thrust {row.thrust} · Mass {row.mass}
-          </Text>
-          <Text style={s.body}>{row.notes}</Text>
-        </View>
-      ))}
-      <H>BLOCK EVOLUTION</H>
-      {blockEvolution.map((block) => (
-        <View key={block.name} style={hudStyles.card}>
-          <Text style={s.rowTitle}>{block.name}</Text>
-          <Text style={s.rowMeta}>{block.flights}</Text>
-          {block.changes.map((change) => (
-            <Text key={change} style={s.bullet}>
-              • {change}
-            </Text>
-          ))}
-        </View>
-      ))}
-      <H>DEVELOPMENT STEPS</H>
-      {starshipMilestones
-        .filter((item) => item.kind !== "license" && item.kind !== "flight")
-        .map((item) => (
-          <View key={`${item.date}-${item.title}`} style={s.event}>
-            <View style={[s.dot, { backgroundColor: "#7ef0ff" }]} />
-            <View style={{ flex: 1 }}>
-              <Text style={s.eventDate}>{milestoneDate(item)}</Text>
-              <Text style={s.eventTitle}>{item.title}</Text>
-              <Text style={s.rowMeta}>{item.detail}</Text>
-            </View>
-          </View>
-        ))}
-      <H>HARDWARE & SOFTWARE PER FLIGHT</H>
-      {flightUpdates.map((row) => (
-        <Pressable key={row.flight} onPress={() => open(row.source.url)} style={s.update}>
-          <Text style={s.updateNum}>{row.flight}</Text>
-          <View style={{ flex: 1 }}>
-            <Text style={s.body}>HW · {row.hardware}</Text>
-            <Text style={s.rowMeta}>SW · {row.software}</Text>
-          </View>
-        </Pressable>
-      ))}
-      <Text style={s.fine}>Specs: SpaceX Starship page. Tap a flight row to open its SpaceX mission page. Diagrams are simplified illustrations drawn for StarGlobe.</Text>
-    </ScrollView>
+    <View style={{ flex: 1 }}>
+      <Segmented
+        options={[
+          { id: "overview", label: "Specs" },
+          { id: "blueprints", label: "Blueprints" },
+          { id: "raptor", label: "Engines" },
+          { id: "timeline", label: "Timeline" },
+          { id: "flights", label: "Updates" },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
+      <Push id={tab} style={{ flex: 1 }}>
+        <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
+          {tab === "overview" ? (
+            <>
+              {starshipSpecs.map((group) => (
+                <View key={group.title} style={hudStyles.card}>
+                  <Text style={s.label}>
+                    {group.title.toUpperCase()} · {group.subtitle.toUpperCase()}
+                  </Text>
+                  {group.rows.map((row) => (
+                    <View key={row.label} style={s.fact}>
+                      <Text style={s.factLabel}>{row.label}</Text>
+                      <Text style={s.factValue}>{row.value}</Text>
+                    </View>
+                  ))}
+                </View>
+              ))}
+              <H>BLOCK EVOLUTION</H>
+              {blockEvolution.map((block) => (
+                <View key={block.name} style={hudStyles.card}>
+                  <Text style={s.rowTitle}>{block.name}</Text>
+                  <Text style={s.rowMeta}>{block.flights}</Text>
+                  {block.changes.map((change) => (
+                    <Text key={change} style={s.bullet}>
+                      • {change}
+                    </Text>
+                  ))}
+                </View>
+              ))}
+              <Text style={s.fine}>Specs: SpaceX Starship page. Earlier-block figures are approximate.</Text>
+            </>
+          ) : null}
+          {tab === "blueprints" ? (
+            <>
+              {DIAGRAMS.map((diagram) => (
+                <View key={diagram.id} style={s.diagram}>
+                  <SvgXml xml={diagram.svg} width={w} height={(w * diagram.height) / diagram.width} />
+                </View>
+              ))}
+              <Text style={s.fine}>Simplified illustrations drawn for StarGlobe, not to exact scale.</Text>
+            </>
+          ) : null}
+          {tab === "raptor" ? (
+            <>
+              {raptorGenerations.map((row) => (
+                <View key={row.name} style={hudStyles.card}>
+                  <Text style={s.rowTitle}>{row.name}</Text>
+                  <Text style={s.rowMeta}>
+                    Thrust {row.thrust} · Mass {row.mass}
+                  </Text>
+                  <Text style={[s.body, { marginTop: 4 }]}>{row.notes}</Text>
+                </View>
+              ))}
+              <Text style={s.fine}>Raptor 3 thrust is SpaceX's 2024 target figure.</Text>
+            </>
+          ) : null}
+          {tab === "timeline" ? (
+            <>
+              {starshipMilestones
+                .filter((item) => item.kind !== "license" && item.kind !== "flight")
+                .map((item) => (
+                  <View key={`${item.date}-${item.title}`} style={s.event}>
+                    <View style={[s.dot, { backgroundColor: "#7ef0ff" }]} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.eventDate}>{milestoneDate(item)}</Text>
+                      <Text style={s.eventTitle}>{item.title}</Text>
+                      <Text style={s.rowMeta}>{item.detail}</Text>
+                    </View>
+                  </View>
+                ))}
+            </>
+          ) : null}
+          {tab === "flights" ? (
+            <>
+              {flightUpdates.map((row) => (
+                <Pressable key={row.flight} onPress={() => { tap("light"); open(row.source.url); }} style={s.update}>
+                  <Text style={s.updateNum}>{row.flight}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.body}>HW · {row.hardware}</Text>
+                    <Text style={s.rowMeta}>SW · {row.software}</Text>
+                  </View>
+                </Pressable>
+              ))}
+              <Text style={s.fine}>Tap a flight to open its SpaceX mission page.</Text>
+            </>
+          ) : null}
+        </ScrollView>
+      </Push>
+    </View>
   );
 }
 
@@ -356,13 +408,7 @@ export function NewsPanel() {
         <Text style={s.body}>{MISSION_TO_MARS.summary}</Text>
         <Text style={[s.link, { marginTop: 6, color: "#ff9a6a" }]}>spacex.com/humanspaceflight/mars →</Text>
       </Pressable>
-      <View style={s.seg}>
-        {(["all", "starship", "mars"] as const).map((id) => (
-          <Pressable key={id} onPress={() => setFilter(id)} style={[s.segItem, filter === id && s.segOn]}>
-            <Text style={[s.segText, filter === id && { color: "white" }]}>{id === "all" ? "SpaceX" : id === "starship" ? "Starship" : "Mars"}</Text>
-          </Pressable>
-        ))}
-      </View>
+      <Segmented options={[{ id: "all", label: "SpaceX" }, { id: "starship", label: "Starship" }, { id: "mars", label: "Mars" }]} value={filter} onChange={setFilter} />
       {articles === null ? <Text style={s.meta}>Loading headlines…</Text> : null}
       {articles && !list.length ? <Text style={s.meta}>No matching stories right now.</Text> : null}
       {list.map((article) => (

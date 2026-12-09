@@ -347,70 +347,118 @@ function Table({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
   );
 }
 
-/** Engineering: blueprint diagrams, specs, Raptor generations, block evolution, development steps, per-flight updates. */
+type EngTab = "specs" | "blueprints" | "engines" | "timeline" | "updates";
+
+export function Segmented<T extends string>({ options, value, onChange }: { options: { id: T; label: string }[]; value: T; onChange: (id: T) => void }) {
+  return (
+    <div role="tablist" className="flex gap-0.5 overflow-x-auto rounded-xl bg-white/[0.07] p-0.5 [scrollbar-width:none]">
+      {options.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          role="tab"
+          aria-selected={option.id === value}
+          onClick={() => onChange(option.id)}
+          className={`min-h-9 flex-1 whitespace-nowrap rounded-[10px] px-3 text-[13px] transition-colors ${option.id === value ? "bg-cyan/20 font-semibold text-white" : "text-mist hover:text-white"}`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Engineering, split into segments: Specs, Blueprints, Engines, Timeline, Updates. */
 export function EngineeringPanel() {
+  const [tab, setTab] = useState<EngTab>("specs");
   const devSteps = starshipMilestones.filter((item) => item.kind === "hop" || item.kind === "vehicle" || item.kind === "test" || item.kind === "catch" || item.kind === "pad");
   return (
-    <div className="grid gap-5" data-ui="engineering">
-      <Section title="BLUEPRINT · STACK CUTAWAY">
-        <a href="/eng/stack.svg" target="_blank" rel="noreferrer" className="block overflow-hidden rounded-2xl border border-cyan/25">
-          <img src="/eng/stack.svg" alt="Blueprint cutaway of Starship V3 on Super Heavy with tanks, flaps, heat shield, engines, hot-stage ring, grid fins and catch points" className="w-full" width={380} height={800} />
-        </a>
-      </Section>
-      <Section title="ENGINE LAYOUT">
-        <img src="/eng/engines.svg" alt="Engine layout seen from below: 33 Raptors on Super Heavy, 6 on Starship" className="w-full rounded-2xl border border-cyan/25" width={380} height={300} />
-      </Section>
-      {starshipSpecs.map((group) => (
-        <Section key={group.title} title={`${group.title.toUpperCase()} · ${group.subtitle.toUpperCase()}`}>
-          <Table head={["", "V3"]} rows={group.rows.map((row) => [<span key="l" className="text-mist">{row.label}</span>, row.value])} />
-        </Section>
-      ))}
-      <Sources links={[specsSource]} />
-      <Section title="RAPTOR GENERATIONS">
-        <Table head={["ENGINE", "THRUST (SL)", "MASS", "NOTES"]} rows={raptorGenerations.map((row) => [<b key="n">{row.name}</b>, row.thrust, row.mass, row.notes])} />
-        <Sources links={raptorSources} />
-      </Section>
-      <Section title="BLOCK EVOLUTION">
-        <div className="grid gap-2">
-          {blockEvolution.map((block) => (
-            <div key={block.name} className="rounded-2xl border border-cyan/15 bg-white/[0.03] p-3">
-              <div className="font-semibold">{block.name}</div>
-              <div className="text-xs text-mist">{block.flights}</div>
-              <ul className="mt-1 list-disc pl-5 text-sm text-white/85">
-                {block.changes.map((change) => (
-                  <li key={change}>{change}</li>
-                ))}
-              </ul>
+    <div className="grid gap-4" data-ui="engineering">
+      <Segmented
+        options={[
+          { id: "specs", label: "Specs" },
+          { id: "blueprints", label: "Blueprints" },
+          { id: "engines", label: "Engines" },
+          { id: "timeline", label: "Timeline" },
+          { id: "updates", label: "Updates" },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
+      {tab === "specs" ? (
+        <>
+          {starshipSpecs.map((group) => (
+            <Section key={group.title} title={`${group.title.toUpperCase()} · ${group.subtitle.toUpperCase()}`}>
+              <Table head={["", "V3"]} rows={group.rows.map((row) => [<span key="l" className="text-mist">{row.label}</span>, row.value])} />
+            </Section>
+          ))}
+          <Sources links={[specsSource]} />
+          <Section title="BLOCK EVOLUTION">
+            <div className="grid gap-2">
+              {blockEvolution.map((block) => (
+                <div key={block.name} className="rounded-2xl border border-cyan/15 bg-white/[0.03] p-3">
+                  <div className="font-semibold">{block.name}</div>
+                  <div className="text-xs text-mist">{block.flights}</div>
+                  <ul className="mt-1 list-disc pl-5 text-sm text-white/85">
+                    {block.changes.map((change) => (
+                      <li key={change}>{change}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        <Sources links={blockSources} />
-      </Section>
-      <Section title="DEVELOPMENT STEPS">
-        <ol className="grid gap-2 border-l border-cyan/20 pl-3">
-          {devSteps.map((item) => (
-            <li key={`${item.date}-${item.title}`} className="relative">
-              <span className="absolute -left-[17px] top-1.5 h-2 w-2 rounded-full bg-cyan" />
-              <div className="font-mono text-[10px] text-mist">{milestoneDate(item)}</div>
-              <div className="text-sm text-white/90">{item.title}</div>
-              <div className="text-xs text-mist">{item.detail}</div>
-            </li>
-          ))}
-        </ol>
-      </Section>
-      <Section title="HARDWARE & SOFTWARE UPDATES PER FLIGHT">
-        <Table
-          head={["FLT", "HARDWARE", "SOFTWARE / OPS"]}
-          rows={flightUpdates.map((row) => [
-            <a key="f" href={row.source.url} target="_blank" rel="noreferrer" className="font-mono text-flare underline decoration-flare/30">
-              {row.flight}
-            </a>,
-            row.hardware,
-            row.software,
-          ])}
-        />
-        <p className="text-[11px] text-mist/80">Each flight number links to its SpaceX mission page. Diagrams are simplified illustrations drawn for StarGlobe.</p>
-      </Section>
+            <Sources links={blockSources} />
+          </Section>
+        </>
+      ) : null}
+      {tab === "blueprints" ? (
+        <>
+          <Section title="STACK CUTAWAY">
+            <a href="/eng/stack.svg" target="_blank" rel="noreferrer" className="block overflow-hidden rounded-2xl border border-cyan/25">
+              <img src="/eng/stack.svg" alt="Blueprint cutaway of Starship V3 on Super Heavy with tanks, flaps, heat shield, engines, hot-stage ring, grid fins and catch points" className="w-full" width={380} height={800} />
+            </a>
+          </Section>
+          <Section title="ENGINE LAYOUT">
+            <img src="/eng/engines.svg" alt="Engine layout seen from below: 33 Raptors on Super Heavy, 6 on Starship" className="w-full rounded-2xl border border-cyan/25" width={380} height={300} />
+          </Section>
+          <p className="text-[11px] text-mist/80">Simplified illustrations drawn for StarGlobe, not to exact scale.</p>
+        </>
+      ) : null}
+      {tab === "engines" ? (
+        <Section title="RAPTOR GENERATIONS">
+          <Table head={["ENGINE", "THRUST (SL)", "MASS", "NOTES"]} rows={raptorGenerations.map((row) => [<b key="n">{row.name}</b>, row.thrust, row.mass, row.notes])} />
+          <Sources links={raptorSources} />
+        </Section>
+      ) : null}
+      {tab === "timeline" ? (
+        <Section title="DEVELOPMENT STEPS">
+          <ol className="grid gap-2 border-l border-cyan/20 pl-3">
+            {devSteps.map((item) => (
+              <li key={`${item.date}-${item.title}`} className="relative">
+                <span className="absolute -left-[17px] top-1.5 h-2 w-2 rounded-full bg-cyan" />
+                <div className="font-mono text-[10px] text-mist">{milestoneDate(item)}</div>
+                <div className="text-sm text-white/90">{item.title}</div>
+                <div className="text-xs text-mist">{item.detail}</div>
+              </li>
+            ))}
+          </ol>
+        </Section>
+      ) : null}
+      {tab === "updates" ? (
+        <Section title="HARDWARE & SOFTWARE UPDATES PER FLIGHT">
+          <Table
+            head={["FLT", "HARDWARE", "SOFTWARE / OPS"]}
+            rows={flightUpdates.map((row) => [
+              <a key="f" href={row.source.url} target="_blank" rel="noreferrer" className="font-mono text-flare underline decoration-flare/30">
+                {row.flight}
+              </a>,
+              row.hardware,
+              row.software,
+            ])}
+          />
+          <p className="text-[11px] text-mist/80">Each flight number links to its SpaceX mission page.</p>
+        </Section>
+      ) : null}
     </div>
   );
 }
@@ -454,13 +502,7 @@ export function NewsPanel() {
         <p className="mt-1 text-sm leading-relaxed text-white/85">{MISSION_TO_MARS.summary}</p>
         <span className="mt-2 inline-block text-sm text-[#ff9a6a]">spacex.com/humanspaceflight/mars →</span>
       </a>
-      <div className="flex gap-1 rounded-full border border-cyan/15 p-1 text-sm">
-        {(["all", "starship", "mars"] as const).map((id) => (
-          <button key={id} type="button" onClick={() => setFilter(id)} className={`flex-1 rounded-full px-2 py-1 ${filter === id ? "bg-cyan/15 text-white" : "text-mist"}`}>
-            {id === "all" ? "SpaceX" : id === "starship" ? "Starship" : "Mars"}
-          </button>
-        ))}
-      </div>
+      <Segmented options={[{ id: "all", label: "SpaceX" }, { id: "starship", label: "Starship" }, { id: "mars", label: "Mars" }]} value={filter} onChange={setFilter} />
       {!data && !failed ? <p className="text-sm text-mist">Loading headlines…</p> : null}
       {failed ? <p className="text-sm text-mist">News is unavailable right now.</p> : null}
       <div className="grid gap-2">

@@ -1,7 +1,8 @@
-import { formatWhen, groupByProvider, missionShortName, vehicleHue, type LaunchDetail, type LaunchSummary, isUpcoming, starglobeTake } from "@starglobe/data";
+import { formatWhen, groupByProvider, isUpcoming, missionShortName, starglobeTake, vehicleHue, type LaunchDetail, type LaunchSummary } from "@starglobe/data";
 import { useEffect, useMemo, useState } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { countdownText, hudStyles, useNow } from "./hud";
+import { C, Group, Icon, Row, SectionLabel, T, tap } from "./ui";
 
 /** Upcoming and recent launches grouped by launch provider; collapsible, SpaceX first and open. */
 export function ProviderList({ launches, onOpen }: { launches: LaunchSummary[]; onOpen: (launch: LaunchSummary) => void }) {
@@ -13,46 +14,49 @@ export function ProviderList({ launches, onOpen }: { launches: LaunchSummary[]; 
       {groups.map((group) => {
         const on = open[group.provider] ?? false;
         return (
-          <View key={group.provider} style={styles.group}>
-            <Pressable accessibilityRole="button" accessibilityState={{ expanded: on }} onPress={() => setOpen((state) => ({ ...state, [group.provider]: !on }))} style={styles.groupHead}>
+          <View key={group.provider} style={{ marginBottom: 10 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: on }}
+              onPress={() => {
+                tap("light");
+                setOpen((state) => ({ ...state, [group.provider]: !on }));
+              }}
+              style={styles.groupHead}
+            >
               <Text style={styles.groupName}>{group.provider}</Text>
               <Text style={styles.count}>{group.upcoming.length} upcoming</Text>
               {group.recent.length ? <Text style={styles.countDim}>{group.recent.length} recent</Text> : null}
-              <Text style={styles.chev}>{on ? "▾" : "▸"}</Text>
+              <View style={{ marginLeft: "auto" }}>
+                <Icon name={on ? "chevron-down" : "chevron-forward"} size={16} color={C.dim} />
+              </View>
             </Pressable>
             {on ? (
-              <View style={{ paddingHorizontal: 6, paddingBottom: 6 }}>
-                {group.upcoming.length ? <Text style={styles.section}>UPCOMING</Text> : null}
-                {group.upcoming.slice(0, 30).map((launch) => (
-                  <Row key={launch.id} launch={launch} onOpen={onOpen} />
-                ))}
-                {group.recent.length ? <Text style={styles.section}>RECENT</Text> : null}
-                {group.recent.slice(0, 12).map((launch) => (
-                  <Row key={launch.id} launch={launch} onOpen={onOpen} />
-                ))}
+              <View>
+                {group.upcoming.length ? <SectionLabel>Upcoming</SectionLabel> : null}
+                {group.upcoming.length ? <Group>{group.upcoming.slice(0, 30).map((launch) => <LaunchRow key={launch.id} launch={launch} onOpen={onOpen} />)}</Group> : null}
+                {group.recent.length ? <SectionLabel>Recent</SectionLabel> : null}
+                {group.recent.length ? <Group>{group.recent.slice(0, 12).map((launch) => <LaunchRow key={launch.id} launch={launch} onOpen={onOpen} />)}</Group> : null}
               </View>
             ) : null}
           </View>
         );
       })}
-      {!groups.length ? <Text style={hudStyles.meta}>No launches in the feed right now.</Text> : null}
+      {!groups.length ? <Text style={T.sub}>No launches in the feed right now.</Text> : null}
     </ScrollView>
   );
 }
 
-function Row({ launch, onOpen }: { launch: LaunchSummary; onOpen: (launch: LaunchSummary) => void }) {
+function LaunchRow({ launch, onOpen }: { launch: LaunchSummary; onOpen: (launch: LaunchSummary) => void }) {
+  const red = vehicleHue(launch.vehicle.family) === "red";
   return (
-    <Pressable onPress={() => onOpen(launch)} style={styles.row}>
-      <View style={{ flex: 1 }}>
-        <Text numberOfLines={1} style={[styles.rowTitle, vehicleHue(launch.vehicle.family) === "red" && hudStyles.red]}>
-          {missionShortName(launch.name)}
-        </Text>
-        <Text numberOfLines={1} style={styles.rowMeta}>
-          {formatWhen(launch)} · {launch.vehicle.name} · {launch.pad.locationName || launch.pad.name}
-        </Text>
-      </View>
-      <Text style={styles.badge}>{launch.status.abbrev}</Text>
-    </Pressable>
+    <Row
+      title={missionShortName(launch.name)}
+      titleColor={red ? C.red : undefined}
+      subtitle={`${formatWhen(launch)} · ${launch.vehicle.name} · ${launch.pad.locationName || launch.pad.name}`}
+      trailing={<Text style={styles.badge}>{launch.status.abbrev}</Text>}
+      onPress={() => onOpen(launch)}
+    />
   );
 }
 
@@ -60,13 +64,13 @@ function Fact({ label, value }: { label: string; value: string | null | undefine
   if (!value) return null;
   return (
     <View style={styles.fact}>
-      <Text style={styles.factLabel}>{label.toUpperCase()}</Text>
+      <Text style={styles.factLabel}>{label}</Text>
       <Text style={styles.factValue}>{value}</Text>
     </View>
   );
 }
 
-/** One launch: mission, rocket, pad and site, NET with countdown, status, description, orbit, customers, booster, webcast. */
+/** One launch (push-style detail): mission, countdown, StarGlobe take, facts, booster, webcast. */
 export function LaunchDetailPanel({
   launch,
   api,
@@ -105,14 +109,28 @@ export function LaunchDetailPanel({
   const landing = booster?.landing ? [booster.landing.type, booster.landing.location].filter(Boolean).join(" · ") || (booster.landing.attempt ? "Attempt" : "None") : null;
   return (
     <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
-      <Pressable onPress={onBack} hitSlop={8}>
-        <Text style={styles.back}>← All launches</Text>
+      <Pressable onPress={() => { tap("light"); onBack(); }} hitSlop={10} style={styles.backRow}>
+        <Icon name="chevron-back" size={18} color={C.cyan} />
+        <Text style={styles.back}>Launches</Text>
       </Pressable>
-      <Text style={styles.provider}>{launch.provider.toUpperCase()}</Text>
-      <Text style={[styles.title, vehicleHue(launch.vehicle.family) === "red" && hudStyles.red]}>{launch.missionName || missionShortName(launch.name)}</Text>
+      <Text style={T.caption}>{launch.provider.toUpperCase()}</Text>
+      <Text style={[T.title, vehicleHue(launch.vehicle.family) === "red" && { color: C.red }]}>{launch.missionName || missionShortName(launch.name)}</Text>
       <Text style={styles.count2}>{countdownText(launch, now)}</Text>
-      <Text style={hudStyles.meta}>NET {formatWhen(launch)}</Text>
-      <View style={[hudStyles.card, { marginTop: 10 }]}>
+      <Text style={T.sub}>NET {formatWhen(launch)}</Text>
+      <View style={styles.actions}>
+        <Pressable onPress={() => { tap("medium"); onWatch(launch); }} style={[styles.btn, styles.btnFill]}>
+          <Icon name={upcoming ? "navigate" : "play"} size={15} color="#03060c" />
+          <Text style={[styles.btnText, { color: "#03060c" }]}>{upcoming ? "Preview flight path" : "Watch replay"}</Text>
+        </Pressable>
+        <Pressable onPress={() => { tap("light"); onShow(launch); }} style={styles.btn}>
+          <Text style={styles.btnText}>Show on globe</Text>
+        </Pressable>
+      </View>
+      <View style={styles.take}>
+        <Text style={styles.takeKicker}>STARGLOBE TAKE</Text>
+        <Text style={styles.takeText}>{take}</Text>
+      </View>
+      <View style={[hudStyles.card, { marginTop: 8 }]}>
         <Fact label="Status" value={launch.status.name} />
         <Fact label="Rocket" value={launch.vehicle.fullName || launch.vehicle.name} />
         <Fact label="Pad" value={launch.pad.name} />
@@ -124,21 +142,10 @@ export function LaunchDetailPanel({
         <Fact label="Booster" value={booster ? `${booster.serial}${booster.flightNumber ? ` · flight ${booster.flightNumber}` : ""}` : null} />
         <Fact label="Landing" value={landing} />
       </View>
-      <View style={styles.take}>
-        <Text style={styles.takeKicker}>STARGLOBE TAKE</Text>
-        <Text style={styles.takeText}>{take}</Text>
-      </View>
       {launch.missionDescription ? <Text style={styles.desc}>{launch.missionDescription}</Text> : null}
-      <View style={styles.actions}>
-        <Pressable onPress={() => onShow(launch)} style={styles.btn}>
-          <Text style={styles.btnText}>Show on globe</Text>
-        </Pressable>
-        <Pressable onPress={() => onWatch(launch)} style={[styles.btn, styles.btnFill]}>
-          <Text style={[styles.btnText, { color: "#03060c" }]}>{upcoming ? "Preview flight path" : "Watch replay"}</Text>
-        </Pressable>
-      </View>
       {webcast ? (
-        <Pressable onPress={() => Linking.openURL(webcast.url).catch(() => undefined)} style={[styles.btn, styles.btnRed]}>
+        <Pressable onPress={() => Linking.openURL(webcast.url).catch(() => undefined)} style={[styles.btn, styles.btnRed, { marginTop: 8 }]}>
+          <Icon name="logo-youtube" size={16} color="#ff5a70" />
           <Text style={[styles.btnText, { color: "#ff5a70" }]}>Webcast · {webcast.publisher ?? webcast.title}</Text>
         </Pressable>
       ) : null}
@@ -147,31 +154,24 @@ export function LaunchDetailPanel({
 }
 
 const styles = StyleSheet.create({
-  group: { borderWidth: 1, borderColor: "rgba(126,240,255,0.22)", borderRadius: 18, marginBottom: 8, backgroundColor: "rgba(7,17,29,0.55)" },
-  groupHead: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 12 },
-  groupName: { color: "white", fontSize: 16, fontWeight: "600" },
-  count: { color: "#7ef0ff", fontSize: 11, backgroundColor: "rgba(126,240,255,0.1)", paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, overflow: "hidden" },
-  countDim: { color: "#93b0c4", fontSize: 11 },
-  chev: { marginLeft: "auto", color: "#93b0c4", fontSize: 14 },
-  section: { color: "rgba(126,240,255,0.7)", fontSize: 10, letterSpacing: 1.6, marginTop: 4, marginBottom: 4, marginLeft: 6 },
-  row: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderColor: "rgba(126,240,255,0.12)", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, marginBottom: 6 },
-  rowTitle: { color: "white", fontSize: 14 },
-  rowMeta: { color: "#93b0c4", fontSize: 12, marginTop: 2 },
-  badge: { color: "#93b0c4", fontSize: 10, borderWidth: 1, borderColor: "rgba(126,240,255,0.25)", borderRadius: 8, paddingHorizontal: 6, paddingVertical: 2 },
-  back: { color: "#7ef0ff", fontSize: 14, marginBottom: 8 },
-  provider: { color: "#93b0c4", fontSize: 10, letterSpacing: 1.6 },
-  title: { color: "white", fontSize: 20, fontWeight: "600", marginTop: 2 },
-  count2: { color: "#ff3355", fontSize: 22, fontVariant: ["tabular-nums"], marginTop: 6 },
+  groupHead: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 6, paddingVertical: 8, minHeight: 44 },
+  groupName: { color: C.text, fontSize: 19, fontWeight: "700" },
+  count: { color: C.cyan, fontSize: 11, backgroundColor: "rgba(126,240,255,0.12)", paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, overflow: "hidden" },
+  countDim: { color: C.dim, fontSize: 11 },
+  badge: { color: C.dim, fontSize: 10, borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(126,240,255,0.35)", borderRadius: 8, paddingHorizontal: 6, paddingVertical: 2, overflow: "hidden" },
+  backRow: { flexDirection: "row", alignItems: "center", gap: 2, marginBottom: 8, minHeight: 36 },
+  back: { color: C.cyan, fontSize: 16 },
+  count2: { color: C.red, fontSize: 26, fontVariant: ["tabular-nums"], marginTop: 6, fontWeight: "700" },
   fact: { flexDirection: "row", gap: 8, marginBottom: 6 },
-  factLabel: { width: 78, color: "rgba(147,176,196,0.85)", fontSize: 10, letterSpacing: 1.2, paddingTop: 2 },
-  factValue: { flex: 1, color: "rgba(255,255,255,0.92)", fontSize: 13 },
-  take: { borderWidth: 1, borderColor: "rgba(255,51,85,0.45)", borderRadius: 16, padding: 12, backgroundColor: "rgba(60,6,16,0.35)", marginBottom: 6 },
-  takeKicker: { color: "#ff6b84", fontSize: 10, letterSpacing: 1.8, marginBottom: 4 },
-  takeText: { color: "rgba(255,255,255,0.9)", fontSize: 13, lineHeight: 19 },
-  desc: { color: "#93b0c4", fontSize: 13, lineHeight: 19, marginTop: 4 },
-  actions: { flexDirection: "row", gap: 8, marginTop: 12 },
-  btn: { flex: 1, minHeight: 42, borderRadius: 21, borderWidth: 1, borderColor: "#7ef0ff", alignItems: "center", justifyContent: "center", paddingHorizontal: 10, marginTop: 8 },
-  btnFill: { backgroundColor: "#7ef0ff" },
+  factLabel: { width: 78, color: "rgba(147,176,196,0.85)", fontSize: 12, paddingTop: 1 },
+  factValue: { flex: 1, color: "rgba(255,255,255,0.92)", fontSize: 14 },
+  desc: { color: C.dim, fontSize: 13, lineHeight: 19, marginTop: 6 },
+  take: { borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,51,85,0.5)", borderRadius: 16, padding: 12, backgroundColor: "rgba(60,6,16,0.35)", marginTop: 12 },
+  takeKicker: { color: C.redSoft, fontSize: 10, letterSpacing: 1.8, marginBottom: 4 },
+  takeText: { color: "rgba(255,255,255,0.92)", fontSize: 14, lineHeight: 20 },
+  actions: { flexDirection: "row", gap: 8, marginTop: 14 },
+  btn: { flex: 1, minHeight: 46, borderRadius: 14, borderWidth: 1, borderColor: "rgba(126,240,255,0.5)", flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center", paddingHorizontal: 10 },
+  btnFill: { backgroundColor: C.cyan, borderColor: C.cyan },
   btnRed: { borderColor: "rgba(255,51,85,0.7)" },
-  btnText: { color: "#7ef0ff", fontSize: 14, fontWeight: "600" },
+  btnText: { color: C.cyan, fontSize: 14, fontWeight: "600" },
 });

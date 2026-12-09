@@ -4,8 +4,10 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { CountdownPill, GlassTabBar, GlidePanel, NextPanel, TAB_BAR_HEIGHT, useNow, type TabId } from "./src/hud";
+import { CountdownPill, GlassTabBar, GlidePanel, NextPanel, RoundButton, TAB_BAR_HEIGHT, useNow, type TabId } from "./src/hud";
 import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./src/hub-panels";
+import { PreviewSheet } from "./src/preview-sheet";
+import { Push } from "./src/ui";
 import { getInsets } from "./src/insets";
 import { AlertsPanel } from "./src/alerts-panel";
 import { LaunchDetailPanel, ProviderList } from "./src/launch-panels";
@@ -28,7 +30,7 @@ function loadGlobeView(): GlobeViewType | null {
 
 const API = (process.env.EXPO_PUBLIC_API_BASE ?? "https://star-globe.vercel.app").replace(/\/$/, "");
 
-const TITLES: Record<TabId, string> = { next: "NEXT LAUNCH", launches: "LAUNCHES", registry: "STARSHIP HUB", eng: "ENGINEERING", news: "NEWS · MISSION TO MARS", alerts: "ALERTS" };
+const TITLES: Record<TabId, string> = { next: "Next launch", launches: "Launches", registry: "Starship", eng: "Engineering", news: "News", alerts: "Alerts" };
 
 type GlobeSlotProps = {
   launches: LaunchSummary[];
@@ -39,7 +41,8 @@ type GlobeSlotProps = {
   topInset: number;
   bottomInset: number;
   watching: boolean;
-  onWatchingChange: (value: boolean) => void;
+  onTap: () => void;
+  zoomTop: number;
 };
 
 function GlobeSlot(props: GlobeSlotProps) {
@@ -54,7 +57,7 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [world, setWorld] = useState<LaunchSummary[]>([]);
   const [detail, setDetail] = useState<LaunchSummary | null>(null);
-  const [watching, setWatching] = useState(false);
+  const [preview, setPreview] = useState<LaunchSummary | null>(null);
   const { width, height } = useWindowDimensions();
   const insets = getInsets();
 
@@ -116,19 +119,27 @@ export default function App() {
   const globeLaunches = useMemo(() => {
     const pool = upcoming.length ? upcoming : safeLaunches.slice(0, 6);
     const next = pool.slice(0, 5);
-    const selected = safeLaunches.find((launch) => launch.id === selectedId) ?? world.find((launch) => launch.id === selectedId);
+    const selected = safeLaunches.find((launch) => launch.id === selectedId) ?? world.find((launch) => launch.id === selectedId) ?? (preview?.id === selectedId ? preview : undefined);
     const starship = pool.find((launch) => launch.vehicle.family === "starship");
     for (const launch of [nextLaunch, starship, selected]) {
       if (launch && !next.some((item) => item.id === launch.id)) next.unshift(launch);
     }
     return next.slice(0, 6);
-  }, [nextLaunch, safeLaunches, selectedId, upcoming, world]);
+  }, [nextLaunch, safeLaunches, selectedId, upcoming, world, preview]);
   const activeId = selectedId ?? nextLaunch?.id ?? globeLaunches[0]?.id ?? null;
 
   const tabBottom = Math.max(insets.bottom, 10);
   const panelBottom = tabBottom + TAB_BAR_HEIGHT + 10;
   const panelHeight = Math.round(Math.min(height * 0.6, height - insets.top - panelBottom - 50));
-  const toggle = (next: TabId) => setTab((current) => (current === next ? null : next));
+  const toggle = (next: TabId) => {
+    setPreview(null);
+    setTab((current) => (current === next ? null : next));
+  };
+  const startPreview = (launch: LaunchSummary) => {
+    setSelectedId(launch.id);
+    setPreview(launch);
+    setTab(null);
+  };
 
   return (
     <View style={styles.root}>
@@ -142,14 +153,22 @@ export default function App() {
           height={height}
           topInset={insets.top}
           bottomInset={panelBottom + 4}
-          watching={watching}
-          onWatchingChange={setWatching}
+          watching={preview !== null}
+          onTap={() => {
+            if (preview) setPreview(null);
+            else if (tab) setTab(null);
+          }}
+          zoomTop={insets.top + 56}
         />
       </View>
       <Text pointerEvents="none" style={[styles.legal, { bottom: tabBottom + TAB_BAR_HEIGHT + 4 }]}>
         STARGLOBE · Unofficial fan project, not affiliated with SpaceX
       </Text>
-      <CountdownPill launch={nextLaunch} top={insets.top} onPress={() => setTab("next")} />
+      <CountdownPill launch={nextLaunch} top={insets.top} onPress={() => { setPreview(null); setTab("next"); }} />
+      <View style={[styles.bell, { top: insets.top + 6 }]} pointerEvents="box-none">
+        <RoundButton icon={tab === "alerts" ? "notifications" : "notifications-outline"} label="Alerts" onPress={() => toggle("alerts")} />
+      </View>
+      {preview ? <PreviewSheet launch={preview} bottom={panelBottom} reduce={false} onClose={() => setPreview(null)} /> : null}
       <GlidePanel active={tab} height={panelHeight} bottom={panelBottom} titles={TITLES} onClose={() => setTab(null)}>
         {(shown) => {
           if (shown === "next") {
@@ -161,9 +180,7 @@ export default function App() {
                   setTab(null);
                 }}
                 onWatch={() => {
-                  if (nextLaunch) setSelectedId(nextLaunch.id);
-                  setWatching(true);
-                  setTab(null);
+                  if (nextLaunch) startPreview(nextLaunch);
                 }}
               />
             );
@@ -172,6 +189,7 @@ export default function App() {
           if (shown === "launches") {
             if (detail) {
               return (
+                <Push id={detail.id} style={{ flex: 1 }}>
                 <LaunchDetailPanel
                   launch={detail}
                   api={API}
@@ -180,15 +198,16 @@ export default function App() {
                     setSelectedId(launch.id);
                     setTab(null);
                   }}
-                  onWatch={(launch) => {
-                    setSelectedId(launch.id);
-                    setWatching(true);
-                    setTab(null);
-                  }}
+                  onWatch={startPreview}
                 />
+                </Push>
               );
             }
-            return <ProviderList launches={world.length ? world : safeLaunches} onOpen={setDetail} />;
+            return (
+              <Push id="list" style={{ flex: 1 }}>
+                <ProviderList launches={world.length ? world : safeLaunches} onOpen={setDetail} />
+              </Push>
+            );
           }
           if (shown === "eng") return <EngineeringPanel />;
           if (shown === "news") return <NewsPanel />;
@@ -196,11 +215,7 @@ export default function App() {
             <StarshipHubPanel
               launches={safeLaunches}
               api={API}
-              onPreview={(launch) => {
-                setSelectedId(launch.id);
-                setWatching(true);
-                setTab(null);
-              }}
+              onPreview={startPreview}
             />
           );
         }}
@@ -212,5 +227,6 @@ export default function App() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: "#03060c", overflow: "hidden" },
+  bell: { position: "absolute", left: 14, zIndex: 50 },
   legal: { position: "absolute", alignSelf: "center", color: "rgba(147,176,196,0.55)", fontSize: 10, letterSpacing: 0.5 },
 });

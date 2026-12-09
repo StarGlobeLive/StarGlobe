@@ -1,9 +1,9 @@
 import { Canvas } from "@react-three/fiber";
-import { formatReplayClock, replayCaption, replayProfileFor, type LaunchSummary } from "@starglobe/data";
-import { Component, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { AccessibilityInfo, PanResponder, Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
+import { type LaunchSummary } from "@starglobe/data";
+import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AccessibilityInfo, PanResponder, Platform, StyleSheet, View, type GestureResponderEvent } from "react-native";
+import { RoundButton } from "../hud";
 import { FallbackGlobe } from "./fallback-globe";
-import { armReplay, getReplaySnapshot, replayClock, seekReplay, stopReplay, subscribeReplay, type ReplaySpeed } from "./replay-clock";
 import { BASE_PITCH, GlobeScene, type Spin } from "./scene";
 
 class GlobeBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
@@ -27,7 +27,8 @@ export function GlobeView({
   topInset,
   bottomInset,
   watching,
-  onWatchingChange,
+  onTap,
+  zoomTop,
 }: {
   launches: LaunchSummary[];
   selectedId: string | null;
@@ -37,14 +38,18 @@ export function GlobeView({
   topInset: number;
   bottomInset: number;
   watching: boolean;
-  onWatchingChange: (value: boolean) => void;
+  /** A short tap on the globe (not a drag). */
+  onTap?: () => void;
+  zoomTop: number;
 }) {
+  const tapRef = useRef(onTap);
+  tapRef.current = onTap;
+  const touchStart = useRef(0);
   const spin = useRef<Spin>({ yaw: 0.4, pitch: BASE_PITCH, dist: 7, dragging: false, hold: false, holdUntil: 0, lastTouch: 0, baseDist: 7, ready: false });
   const [failed, setFailed] = useState(false);
   const [reduce, setReduce] = useState(false);
   const tracked = useMemo(() => launches.slice(0, 4), [launches]);
   const selected = launches.find((launch) => launch.id === selectedId) ?? null;
-  const profile = selected ? replayProfileFor(selected) : null;
 
   useEffect(() => {
     if (Platform.OS === "web" && typeof window !== "undefined" && window.matchMedia) {
@@ -58,11 +63,6 @@ export function GlobeView({
       alive = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (watching && profile && !reduce) armReplay(profile, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [watching]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -97,6 +97,7 @@ export function GlobeView({
       return { n, x, y, d };
     };
     const anchor = (event: GestureResponderEvent) => {
+      if (!touchStart.current) touchStart.current = Date.now();
       const g = read(event);
       gesture.current = g;
       spin.current.dragging = g.n > 0;
@@ -136,8 +137,16 @@ export function GlobeView({
       onPanResponderStart: anchor,
       onPanResponderMove: move,
       onPanResponderEnd: end,
-      onPanResponderRelease: end,
-      onPanResponderTerminate: end,
+      onPanResponderRelease: (event, gesture) => {
+        end(event);
+        const quick = Date.now() - touchStart.current < 450 && Math.hypot(gesture.dx, gesture.dy) < 10;
+        touchStart.current = 0;
+        if (quick) tapRef.current?.();
+      },
+      onPanResponderTerminate: (event) => {
+        touchStart.current = 0;
+        end(event);
+      },
     });
   }, [height]);
 
@@ -157,99 +166,12 @@ export function GlobeView({
           <GlobeScene launches={tracked} selectedId={selectedId} focusId={focusId} spin={spin} reduce={reduce} replayLaunch={watching && !reduce ? selected : null} />
         </Canvas>
         <View style={StyleSheet.absoluteFill} {...responder.panHandlers} />
-        <View style={[styles.zoom, { top: topInset + 52 }]} pointerEvents="box-none">
-          <Pressable accessibilityLabel="Zoom in" onPress={() => zoomBy(0.72)} style={styles.zoomButton}>
-            <Text style={styles.zoomText}>+</Text>
-          </Pressable>
-          <Pressable accessibilityLabel="Zoom out" onPress={() => zoomBy(1.4)} style={styles.zoomButton}>
-            <Text style={styles.zoomText}>−</Text>
-          </Pressable>
+        <View style={[styles.zoom, { top: zoomTop }]} pointerEvents="box-none">
+          <RoundButton icon="add" label="Zoom in" onPress={() => zoomBy(0.72)} />
+          <RoundButton icon="remove" label="Zoom out" onPress={() => zoomBy(1.4)} />
         </View>
-        {watching && selected && profile ? <MobileReplayHud launch={selected} reduce={reduce} bottom={bottomInset} onClose={() => { stopReplay(); onWatchingChange(false); }} /> : null}
       </View>
     </GlobeBoundary>
-  );
-}
-
-function MobileReplayHud({
-  launch,
-  reduce,
-  bottom,
-  onClose,
-}: {
-  launch: LaunchSummary;
-  reduce: boolean;
-  bottom: number;
-  onClose: () => void;
-}) {
-  const profile = replayProfileFor(launch);
-  const snap = useSyncExternalStore(subscribeReplay, getReplaySnapshot, getReplaySnapshot);
-  const accent = profile.accent === "red" ? "#ff3348" : "#7ef0ff";
-  const speeds: ReplaySpeed[] = [1, 5, 20];
-  return (
-    <View style={[styles.hud, { bottom }]}>
-      <Text style={styles.hudKicker}>
-        {replayCaption(launch).toUpperCase()}
-        {replayCaption(launch) === "Replay" ? " · ILLUSTRATIVE" : " · PLANNED, APPROXIMATE"}
-      </Text>
-      {reduce ? (
-        profile.events.map((event) => (
-          <Text key={event.id} style={styles.hudMeta}>
-            {formatReplayClock(event.tSec)} {event.callout}
-          </Text>
-        ))
-      ) : (
-        <>
-          <View style={styles.hudSplit}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.hudClock, { color: accent }]}>{formatReplayClock(snap.tSec)}</Text>
-              <Text style={styles.hudMeta}>
-                {snap.altKm.toFixed(0)} km · {Math.round(snap.speedKmh)} km/h
-              </Text>
-            </View>
-            <View style={styles.arc}>
-              <View
-                style={[
-                  styles.rocket,
-                  {
-                    bottom: 8 + Math.min(36, snap.altKm / 6),
-                    left: 8 + Math.min(36, snap.tSec / 20),
-                    backgroundColor: accent,
-                  },
-                ]}
-              />
-            </View>
-          </View>
-          <Text style={[styles.hudMeta, { color: accent }]}>{snap.callout}</Text>
-          <View style={styles.hudRow}>
-            <Pressable
-              onPress={() => {
-                if (replayClock.tSec >= profile.durationSec) replayClock.tSec = 0;
-                replayClock.playing = !replayClock.playing;
-                seekReplay(profile, replayClock.tSec);
-              }}
-            >
-              <Text style={styles.watchText}>{snap.playing ? "Pause" : "Play"}</Text>
-            </Pressable>
-            {speeds.map((speed) => (
-              <Pressable
-                key={speed}
-                onPress={() => {
-                  replayClock.speed = speed;
-                  seekReplay(profile, replayClock.tSec);
-                }}
-              >
-                <Text style={[styles.watchText, snap.speed === speed && { color: "#03060c", backgroundColor: accent }]}>{speed}x</Text>
-              </Pressable>
-            ))}
-          </View>
-        </>
-      )}
-      <Text style={styles.hudMeta}>Illustrative replay, approximate data</Text>
-      <Pressable onPress={onClose}>
-        <Text style={styles.hudMeta}>Close</Text>
-      </Pressable>
-    </View>
   );
 }
 

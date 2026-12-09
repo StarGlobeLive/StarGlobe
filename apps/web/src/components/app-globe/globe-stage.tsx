@@ -12,13 +12,17 @@ export default function GlobeStage({
   focusId,
   reduce,
   replayLaunch = null,
+  onTap,
 }: {
   launches: LaunchSummary[];
   selectedId: string | null;
   focusId: string | null;
   reduce: boolean;
   replayLaunch?: LaunchSummary | null;
+  /** A short tap on the globe (not a drag or pinch). */
+  onTap?: () => void;
 }) {
+  const tapInfo = useRef({ t: 0, x: 0, y: 0, multi: false });
   const spin = useRef<Spin>({ yaw: 0.4, pitch: BASE_PITCH, dist: 7, dragging: false, hold: false, holdUntil: 0, lastTouch: 0, baseDist: 7, ready: false });
   const box = useRef<HTMLDivElement>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -49,6 +53,8 @@ export default function GlobeStage({
     event.currentTarget.setPointerCapture(event.pointerId);
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     gesture.current = read();
+    if (pointers.current.size === 1) tapInfo.current = { t: Date.now(), x: event.clientX, y: event.clientY, multi: false };
+    else tapInfo.current.multi = true;
     spin.current.dragging = true;
     spin.current.lastTouch = Date.now();
   };
@@ -72,6 +78,9 @@ export default function GlobeStage({
     gesture.current = g;
   };
   const onUp = (event: PointerEvent<HTMLDivElement>) => {
+    const info = tapInfo.current;
+    if (event.type === "pointerup" && !info.multi && info.t && Date.now() - info.t < 400 && Math.hypot(event.clientX - info.x, event.clientY - info.y) < 8) onTap?.();
+    if (pointers.current.size <= 1) tapInfo.current = { t: 0, x: 0, y: 0, multi: false };
     pointers.current.delete(event.pointerId);
     gesture.current = read();
     spin.current.dragging = pointers.current.size > 0;

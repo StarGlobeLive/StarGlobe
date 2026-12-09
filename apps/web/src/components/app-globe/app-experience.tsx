@@ -8,7 +8,7 @@ import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./hub-panels";
 import { LaunchDetailView, LaunchesPanel } from "./launch-panels";
 import { armReplay, getReplaySnapshot, replayClock, seekReplay, stopReplay, subscribeReplay, type ReplaySpeed } from "./replay-clock";
 
-export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/d27130e8-3f1c-40c8-abba-4f041a94bc0f";
+export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/962785c2-5469-4c2d-a20a-d54a23ae5f21";
 
 const GlobeStage = dynamic(() => import("./globe-stage"), {
   ssr: false,
@@ -38,13 +38,13 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "more", label: "More" },
 ];
 const TITLES: Record<TabId, string> = {
-  next: "NEXT LAUNCH",
-  launches: "LAUNCHES",
-  starship: "STARSHIP HUB",
-  eng: "ENGINEERING",
-  news: "NEWS · MISSION TO MARS",
-  app: "GET THE APP",
-  more: "MORE",
+  next: "Next launch",
+  launches: "Launches",
+  starship: "Starship",
+  eng: "Engineering",
+  news: "News",
+  app: "Get the app",
+  more: "More",
 };
 
 function useNow(intervalMs = 1000) {
@@ -112,7 +112,7 @@ function PreviewHud({ launch, onClose }: { launch: LaunchSummary; onClose: () =>
       <div className="flex items-center gap-2">
         <span className={`font-mono text-[10px] tracking-[0.2em] ${red ? "text-flare" : "text-cyan"}`}>{caption.toUpperCase()}</span>
         <span className="truncate text-xs text-mist">{missionShortName(launch.name)}</span>
-        <button type="button" onClick={onClose} aria-label="Close flight path" className="ml-auto rounded-full px-2 text-mist hover:text-white">
+        <button type="button" onClick={onClose} aria-label="Close flight path" className="-my-2 -mr-1 ml-auto grid h-11 w-11 place-items-center rounded-full bg-white/10 text-lg text-white hover:bg-white/20">
           ✕
         </button>
       </div>
@@ -272,7 +272,7 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
   return (
     <main className="fixed inset-0 overflow-hidden bg-ink" data-ui="app-home">
       <h1 className="sr-only">StarGlobe, live SpaceX launch globe</h1>
-      <GlobeStage launches={globeLaunches} selectedId={activeId} focusId={selectedId} reduce={reduce} replayLaunch={preview} />
+      <GlobeStage launches={globeLaunches} selectedId={activeId} focusId={selectedId} reduce={reduce} replayLaunch={preview} onTap={() => (preview ? stopPath() : tab ? setTab(null) : undefined)} />
       <Link href="/" className="absolute left-3 top-3 z-30 font-mono text-[10px] tracking-[0.32em] text-cyan/80 md:left-5">
         STARGLOBE
       </Link>
@@ -288,8 +288,8 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
           ${tab ? "translate-y-0 opacity-100 md:translate-x-0" : "pointer-events-none translate-y-[110%] opacity-0 md:translate-x-[110%] md:translate-y-0"}`}
       >
         <div className="flex items-center justify-between border-b border-cyan/10 px-4 py-3">
-          <span className="font-mono text-[11px] tracking-[0.24em] text-cyan">{shown ? TITLES[shown] : ""}</span>
-          <button type="button" onClick={() => setTab(null)} className="rounded-full px-2 text-mist hover:text-white" aria-label="Close panel">
+          <span className="text-2xl font-bold tracking-tight text-white">{shown ? TITLES[shown] : ""}</span>
+          <button type="button" onClick={() => setTab(null)} className="-my-1 grid h-11 w-11 place-items-center rounded-full bg-white/10 text-lg text-white hover:bg-white/20" aria-label="Close panel">
             ✕
           </button>
         </div>

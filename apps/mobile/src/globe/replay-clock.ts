@@ -8,6 +8,10 @@ export const replayClock = {
   speed: 1 as ReplaySpeed,
   tSec: 0,
   duration: 560,
+  /** Latest ship position (set by the scene each frame) so the camera can follow the rocket. */
+  has: false,
+  lat: 0,
+  lon: 0,
 };
 
 export interface ReplaySnapshot {
@@ -73,6 +77,7 @@ export function seekReplay(profile: ReplayProfile, tSec: number) {
 
 export function armReplay(profile: ReplayProfile, playing: boolean) {
   replayClock.active = true;
+  replayClock.has = false;
   replayClock.playing = playing;
   replayClock.tSec = 0;
   replayClock.speed = 1;
@@ -82,6 +87,7 @@ export function armReplay(profile: ReplayProfile, playing: boolean) {
 
 export function stopReplay() {
   replayClock.active = false;
+  replayClock.has = false;
   replayClock.playing = false;
   replayClock.tSec = 0;
 }

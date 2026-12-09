@@ -464,6 +464,9 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
     const sample = sampleReplay(profile, replayClock.tSec);
     publishReplay(sample);
     const shipPoint = trackPointAt(points, sample.tSec);
+    replayClock.lat = shipPoint.lat;
+    replayClock.lon = shipPoint.lon;
+    replayClock.has = true;
     let count = 0;
     while (count < points.length && points[count]!.tSec <= sample.tSec) count += 1;
     if (count !== drawn.current) {
@@ -501,7 +504,7 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
       ) : null}
       <group ref={ship}>
         <mesh>
-          <sphereGeometry args={[0.014, 8, 8]} />
+          <sphereGeometry args={[0.02, 12, 12]} />
           <meshBasicMaterial color={color} />
         </mesh>
         <mesh position={[0, -0.02, 0]}>
@@ -528,15 +531,18 @@ function Rig({
   spin,
   focus,
   reduce,
+  follow = false,
 }: {
   spin: MutableRefObject<Spin>;
   focus: { lat: number; lon: number } | null;
   reduce: boolean;
+  follow?: boolean;
 }) {
   const { camera, size } = useThree();
   const focusKey = focus ? `${focus.lat.toFixed(3)},${focus.lon.toFixed(3)}` : "";
   const lastKey = useRef("");
   const sunStamp = useRef(0);
+  const closeIn = useRef(false);
   useFrame((_, delta) => {
     const state = spin.current;
     const cam = camera as THREE.PerspectiveCamera;
@@ -562,6 +568,9 @@ function Rig({
     }
     if (!focus) lastKey.current = "";
     const step = 1 - Math.pow(0.04, delta);
+    // Flight-path preview: the camera flies to the pad, zooms in and then follows the rocket until the user drags.
+    const chase = follow && replayClock.active && replayClock.has;
+    if (!chase) closeIn.current = false;
     if (state.dragging) {
       state.hold = false;
       state.lastTouch = now;
@@ -569,6 +578,17 @@ function Rig({
       const target = viewAngles(focus.lat, focus.lon);
       state.yaw = lerpAngle(state.yaw, target.yaw, step);
       state.pitch += (target.pitch - state.pitch) * step;
+      if (chase && !closeIn.current) state.dist += (base * 0.52 - state.dist) * step * 0.7;
+    } else if (chase) {
+      if (now - state.lastTouch > 2000) {
+        const target = viewAngles(replayClock.lat, replayClock.lon);
+        state.yaw = lerpAngle(state.yaw, target.yaw, step * 0.8);
+        state.pitch += (target.pitch - state.pitch) * step * 0.8;
+        if (!closeIn.current) {
+          state.dist += (base * 0.52 - state.dist) * step * 0.7;
+          if (Math.abs(state.dist - base * 0.52) < 0.2) closeIn.current = true;
+        }
+      }
     } else if (now - state.lastTouch > 2000) {
       // Idle: glide back to the base view and keep turning. The globe is geo-fixed and the sun is real, so
       // the camera orbits westward (yaw decreasing): continents travel left to right, as Earth turns eastward.
@@ -623,10 +643,10 @@ export function GlobeScene({
     }));
   }, [launches, selectedId]);
   const focus = useMemo(() => {
-    const launch = focusId ? launches.find((item) => item.id === focusId) : null;
+    const launch = focusId ? launches.find((item) => item.id === focusId) ?? (replayLaunch?.id === focusId ? replayLaunch : null) : null;
     if (!launch) return null;
     return { lat: launch.pad.latitude, lon: launch.pad.longitude };
-  }, [launches, focusId]);
+  }, [launches, focusId, replayLaunch]);
   return (
     <>
       <Sky />
@@ -636,7 +656,7 @@ export function GlobeScene({
       {tracks.map((track) => (
         <Trail key={track.id} points={track.points} color={track.color} animate={!reduce && track.id === (selectedId ?? tracks[0]?.id)} />
       ))}
-      <Rig spin={spin} focus={focus} reduce={reduce} />
+      <Rig spin={spin} focus={focus} reduce={reduce} follow={Boolean(replayLaunch) && !reduce} />
       <SunBodies spin={spin} />
       <GeoLabels spin={spin} launches={launches} />
       {replayLaunch && !reduce ? <MobileReplay launch={replayLaunch} /> : null}
