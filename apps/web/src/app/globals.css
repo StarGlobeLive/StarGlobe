@@ -3,7 +3,8 @@
 @theme {
   --color-ink: #03060c;
   --color-cyan: #7ef0ff;
-  --color-flare: #ff3348;
+  --color-flare: #ff4457;
+  --color-warm: #ffc78a;
   --color-mist: #93b0c4;
   --font-sans: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-plex), ui-monospace, monospace;

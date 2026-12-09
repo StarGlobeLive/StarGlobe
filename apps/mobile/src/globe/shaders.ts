@@ -54,7 +54,7 @@ export const earthFragment = /* glsl */ `
     vec3 lightDir = normalize(uSun);
     float sunN = dot(normal, lightDir);
     float diffuse = max(dot(bumped, lightDir), 0.0);
-    float dayAmt = smoothstep(-0.1, 0.3, sunN);
+    float dayAmt = smoothstep(-0.06, 0.22, sunN);
     float land = mix(smoothstep(0.28, 0.52, topo), smoothstep(0.02, 0.16, marble.g - marble.b * 0.45), uHasMap);
 
     vec3 geo = texture2D(uGeo, vUv).rgb;
@@ -100,9 +100,11 @@ export const earthFragment = /* glsl */ `
     color += vec3(1.0, 0.94, 0.8) * (spec * 0.95 + sheen * 0.09) * (1.0 - land) * (1.0 - cl * 0.85) * dayAmt;
 
     // Soft terminator twilight band.
-    float tw = exp(-pow(sunN / 0.15, 2.0));
-    float tw2 = exp(-pow((sunN + 0.13) / 0.11, 2.0));
-    color += vec3(0.95, 0.4, 0.17) * tw * 0.13 + vec3(0.2, 0.09, 0.36) * tw2 * 0.11;
+    // Sharper, warmer sunrise/sunset band with a thin bright edge at the line itself.
+    float tw = exp(-pow(sunN / 0.085, 2.0));
+    float tw2 = exp(-pow((sunN + 0.09) / 0.07, 2.0));
+    float edge = exp(-pow((sunN - 0.015) / 0.022, 2.0));
+    color += vec3(1.0, 0.5, 0.2) * tw * 0.24 + vec3(0.22, 0.1, 0.42) * tw2 * 0.12 + vec3(1.0, 0.8, 0.52) * edge * 0.07;
 
     // City lights from Natural Earth populated places, night side only.
     float lights = texture2D(uLights, vUv).r;
@@ -165,6 +167,9 @@ export const atmosVertex = /* glsl */ `
 
 export const atmosFragment = /* glsl */ `
   uniform vec3 uSun;
+  uniform float uPow;
+  uniform float uGain;
+  uniform vec3 uTint;
   varying vec3 vNormalW;
   varying vec3 vPosW;
   void main() {
@@ -172,14 +177,14 @@ export const atmosFragment = /* glsl */ `
     vec3 viewDir = normalize(cameraPosition - vPosW);
     float ndv = max(dot(normal, viewDir), 0.0);
     // Peak just outside Earth's limb (shell ndv ~0.3) and fade softly to zero at the shell's own edge.
-    float f = pow(1.0 - ndv, 3.0) * smoothstep(0.0, 0.3, ndv);
+    float f = pow(1.0 - ndv, uPow) * smoothstep(0.0, 0.3, ndv);
     float s = dot(normal, normalize(uSun));
     float day = smoothstep(-0.35, 0.45, s);
-    float tw = exp(-pow(s / 0.26, 2.0));
-    vec3 blue = mix(vec3(0.1, 0.42, 1.0), vec3(0.55, 0.93, 1.0), f);
-    vec3 glow = mix(blue, vec3(1.0, 0.52, 0.22), tw * 0.55);
+    float tw = exp(-pow(s / 0.2, 2.0));
+    vec3 blue = mix(vec3(0.1, 0.42, 1.0), vec3(0.55, 0.93, 1.0), f) * uTint;
+    vec3 glow = mix(blue, vec3(1.0, 0.55, 0.24), tw * 0.65);
     float a = f * (0.14 + 1.05 * day) + f * tw * 0.3;
-    gl_FragColor = vec4(glow, a * 1.1);
+    gl_FragColor = vec4(glow, a * 1.1 * uGain);
   }
 `;
 
@@ -213,6 +218,22 @@ export const sunGlowFragment = /* glsl */ `
     float streak = exp(-abs(vP.y) * 55.0) * exp(-abs(vP.x) * 2.6) * 0.22 + exp(-abs(vP.x) * 55.0) * exp(-abs(vP.y) * 2.6) * 0.22;
     float a = (core * 1.3 + halo * 0.6 + streak) * uIntensity;
     gl_FragColor = vec4(uColor, a);
+  }
+`;
+
+/** Soft lens-flare ghost (ring + disc) placed along the line from the sun through the screen centre. */
+export const ghostFragment = /* glsl */ `
+  precision highp float;
+  uniform vec3 uColor;
+  uniform float uIntensity;
+  varying vec2 vP;
+  void main() {
+    float r2 = dot(vP, vP);
+    if (r2 > 1.0) discard;
+    float r = sqrt(r2);
+    float ring = exp(-pow((r - 0.72) / 0.2, 2.0));
+    float disc = exp(-r2 * 5.0) * 0.35;
+    gl_FragColor = vec4(uColor, (ring * 0.5 + disc) * uIntensity);
   }
 `;
 

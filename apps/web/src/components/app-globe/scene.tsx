@@ -18,7 +18,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import * as THREE from "three";
 import { decimateTrack, latLonToVec, lerpAngle, viewAngles } from "./math";
-import { atmosFragment, atmosVertex, billVertex, earthFragment, earthVertex, moonFragment, skyFragment, skyVertex, sunGlowFragment, trailFragment, trailVertex } from "./shaders";
+import { atmosFragment, atmosVertex, billVertex, earthFragment, earthVertex, moonFragment, skyFragment, skyVertex, ghostFragment, sunGlowFragment, trailFragment, trailVertex } from "./shaders";
 
 const ALT = 4.6;
 const earthAsset = "/textures/earth.jpg";
@@ -42,6 +42,8 @@ export type Spin = {
 
 export const BASE_PITCH = 1.15;
 const lineUniform = { value: 0 };
+/** The cinematic intro plays once per app launch (module scope), and any touch skips it. */
+let introPlayed = false;
 const sunUniform = { value: sunDir };
 
 type PointerLike = {
@@ -140,7 +142,12 @@ function Earth() {
   );
 }
 
-function Sky() {
+function Sky({ spin }: { spin: MutableRefObject<Spin> }) {
+  const drift = useRef<THREE.Group>(null);
+  // Slow drift plus parallax: the backdrop follows the camera yaw (82%), so it moves far less than the globe.
+  useFrame(({ clock }) => {
+    if (drift.current) drift.current.rotation.y = spin.current.yaw * 0.82 + clock.elapsedTime * 0.004;
+  });
   const material = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -185,7 +192,7 @@ function Sky() {
     return [make(1100), make(130)];
   }, []);
   return (
-    <group>
+    <group ref={drift}>
       <mesh material={material}>
         <sphereGeometry args={[22, 32, 24]} />
       </mesh>
@@ -206,24 +213,28 @@ function Sky() {
 }
 
 function Atmosphere() {
-  const material = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        uniforms: { uSun: sunUniform },
-        vertexShader: atmosVertex,
-        fragmentShader: atmosFragment,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        side: THREE.FrontSide,
-        toneMapped: false,
-      }),
-    [],
-  );
+  const make = (pow: number, gain: number, tint: THREE.Vector3) =>
+    new THREE.ShaderMaterial({
+      uniforms: { uSun: sunUniform, uPow: { value: pow }, uGain: { value: gain }, uTint: { value: tint } },
+      vertexShader: atmosVertex,
+      fragmentShader: atmosFragment,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.FrontSide,
+      toneMapped: false,
+    });
+  // Inner rim plus a wide, soft scattering halo.
+  const [inner, halo] = useMemo(() => [make(3, 1, new THREE.Vector3(1, 1, 1)), make(2.2, 0.34, new THREE.Vector3(0.75, 0.92, 1.1))], []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <mesh material={material} scale={1.05}>
-      <sphereGeometry args={[1, 56, 40]} />
-    </mesh>
+    <group>
+      <mesh material={inner} scale={1.05}>
+        <sphereGeometry args={[1, 56, 40]} />
+      </mesh>
+      <mesh material={halo} scale={1.14}>
+        <sphereGeometry args={[1, 40, 28]} />
+      </mesh>
+    </group>
   );
 }
 
@@ -252,6 +263,20 @@ function SunBodies({ spin }: { spin: MutableRefObject<Spin> }) {
   const mark = useBillboard(sunGlowFragment, {}, THREE.AdditiveBlending, false);
   const moon = useBillboard(moonFragment, { uSunView: { value: new THREE.Vector3(0, 0, 1) } }, THREE.NormalBlending, true);
   const tmp = useMemo(() => new THREE.Vector3(), []);
+  const ghosts = [
+    useBillboard(ghostFragment, {}, THREE.AdditiveBlending, false),
+    useBillboard(ghostFragment, {}, THREE.AdditiveBlending, false),
+    useBillboard(ghostFragment, {}, THREE.AdditiveBlending, false),
+  ];
+  const flare = useMemo(
+    () => [
+      { k: -0.42, size: 70, color: new THREE.Color(1, 0.82, 0.55), gain: 0.2 },
+      { k: -0.85, size: 46, color: new THREE.Color(0.55, 0.82, 1), gain: 0.22 },
+      { k: 0.5, size: 110, color: new THREE.Color(1, 0.62, 0.45), gain: 0.12 },
+    ],
+    [],
+  );
+  const sunNdc = useMemo(() => new THREE.Vector3(), []);
   useFrame(() => {
     const state = spin.current;
     if (!state.ready) return;
@@ -279,12 +304,31 @@ function SunBodies({ spin }: { spin: MutableRefObject<Spin> }) {
     tmp.copy(sunDir).transformDirection(cam.matrixWorldInverse);
     (moon.material.uniforms.uSunView!.value as THREE.Vector3).copy(tmp);
     moon.material.uniforms.uIntensity!.value = 0.92;
+    // Subtle lens flare: ghosts on the line from the sun through the screen centre, hidden when the Earth covers the sun.
+    sunNdc.copy(sunDir).multiplyScalar(16).project(cam);
+    const along = cam.position.x * sunDir.x + cam.position.y * sunDir.y + cam.position.z * sunDir.z;
+    const perp = Math.sqrt(Math.max(0, cam.position.lengthSq() - along * along));
+    const open = along > 0 ? 1 : Math.max(0, Math.min(1, (perp - 1.0) / 0.25));
+    const onScreen = sunNdc.z < 1 ? Math.max(0, Math.min(1, 1.5 - Math.hypot(sunNdc.x, sunNdc.y))) : 0;
+    ghosts.forEach((ghost, index) => {
+      const spec = flare[index]!;
+      const uniforms = ghost.material.uniforms;
+      (uniforms.uView!.value as THREE.Vector2).copy(view);
+      tmp.set(sunNdc.x * spec.k, sunNdc.y * spec.k, 0.6).unproject(cam);
+      (uniforms.uCenter!.value as THREE.Vector3).copy(tmp);
+      uniforms.uSize!.value = spec.size;
+      (uniforms.uColor!.value as THREE.Color).copy(spec.color);
+      uniforms.uIntensity!.value = open * onScreen * spec.gain;
+    });
   });
   return (
     <group>
       <mesh geometry={far.geometry} material={far.material} frustumCulled={false} renderOrder={4} />
       <mesh geometry={moon.geometry} material={moon.material} frustumCulled={false} renderOrder={3} />
       <mesh geometry={mark.geometry} material={mark.material} frustumCulled={false} renderOrder={6} />
+      {ghosts.map((ghost, index) => (
+        <mesh key={index} geometry={ghost.geometry} material={ghost.material} frustumCulled={false} renderOrder={7} />
+      ))}
     </group>
   );
 }
@@ -371,7 +415,7 @@ function PadMarker({ launch, spin }: { launch: LaunchSummary; spin: MutableRefOb
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [launch.pad.latitude, launch.pad.longitude],
   );
-  const color = vehicleHue(launch.vehicle.family) === "red" ? "#ff3355" : "#7ef0ff";
+  const color = vehicleHue(launch.vehicle.family) === "red" ? "#ffb35c" : "#7ef0ff";
   useFrame(() => {
     const state = spin.current;
     const scale = Math.max(0.55, Math.min(1.9, state.dist / Math.max(1, state.baseDist || 3.5)));
@@ -422,7 +466,7 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
   const points = useMemo(() => approximateTrajectory(launch).points, [launch]);
   const ship = useRef<THREE.Group>(null);
   const booster = useRef<THREE.Group>(null);
-  const color = profile.accent === "red" ? "#ff3348" : "#7ef0ff";
+  const color = profile.accent === "red" ? "#ffb35c" : "#7ef0ff";
   // Flight path drawn progressively behind the ship (same altitude model as the marker).
   const path = useMemo(() => {
     const geometry = new THREE.BufferGeometry();
@@ -543,6 +587,7 @@ function Rig({
   const lastKey = useRef("");
   const sunStamp = useRef(0);
   const closeIn = useRef(false);
+  const intro = useRef({ active: !introPlayed, t: 0, skip: false, yaw0: 0.4, startMs: 0 });
   useFrame((_, delta) => {
     const state = spin.current;
     const cam = camera as THREE.PerspectiveCamera;
@@ -571,7 +616,28 @@ function Rig({
     // Flight-path preview: the camera flies to the pad, zooms in and then follows the rocket until the user drags.
     const chase = follow && replayClock.active && replayClock.has;
     if (!chase) closeIn.current = false;
-    if (state.dragging) {
+    const it = intro.current;
+    if (it.active && (reduce || focus || follow)) {
+      it.active = false;
+      introPlayed = true;
+    }
+    if (it.active) {
+      if (it.startMs === 0) {
+        it.startMs = now;
+        it.yaw0 = state.yaw;
+      }
+      if (state.dragging || state.lastTouch > it.startMs) it.skip = true;
+      it.t = Math.min(1, it.t + Math.min(delta, 0.05) / (it.skip ? 0.5 : 3.8));
+      const k = Math.pow(1 - it.t, 3);
+      state.dist = base * (1 + 0.95 * k);
+      state.yaw = it.yaw0 + 1.5 * k;
+      state.pitch = BASE_PITCH + 0.32 * k;
+      if (it.t >= 1) {
+        it.active = false;
+        introPlayed = true;
+        state.lastTouch = now - 2500;
+      }
+    } else if (state.dragging) {
       state.hold = false;
       state.lastTouch = now;
     } else if (focus && state.hold && now < state.holdUntil) {
@@ -598,7 +664,7 @@ function Rig({
       state.pitch += (BASE_PITCH - state.pitch) * back;
       if (!reduce) state.yaw -= delta * 0.12;
     }
-    state.dist = Math.max(1.9, Math.min(base * 1.12, state.dist));
+    state.dist = Math.max(1.9, Math.min(intro.current.active ? base * 2.1 : base * 1.12, state.dist));
     const dist = state.dist;
     const pitch = Math.max(0.34, Math.min(2.2, state.pitch));
     state.pitch = pitch;
@@ -610,6 +676,203 @@ function Rig({
   return null;
 }
 
+
+const ISS_INC = (51.6 * Math.PI) / 180;
+const STARLINK_INC = (53 * Math.PI) / 180;
+const EARTH_RATE = 7.2921159e-5;
+/** Illustrative time warp so the orbits visibly move (real ISS lap = 92.7 min; here about 3 min). */
+const WARP = 30;
+
+function ringPositions(inc: number, radius: number, steps = 160) {
+  const out = new Float32Array((steps + 1) * 3);
+  for (let i = 0; i <= steps; i += 1) {
+    const u = (i / steps) * Math.PI * 2;
+    out[i * 3] = Math.cos(u) * radius;
+    out[i * 3 + 1] = Math.sin(u) * Math.sin(inc) * radius;
+    out[i * 3 + 2] = Math.sin(u) * Math.cos(inc) * radius;
+  }
+  return out;
+}
+
+function makeRing(inc: number, radius: number, color: string, opacity: number) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(ringPositions(inc, radius), 3));
+  const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false }));
+  line.frustumCulled = false;
+  return line;
+}
+
+/** Thin animated ISS orbit with a moving dot (circular 51.6 deg, 92.7 min, 420 km) and a short Starlink train (53 deg, 550 km). Illustrative. */
+function Orbits() {
+  const issGroup = useRef<THREE.Group>(null);
+  const trainGroup = useRef<THREE.Group>(null);
+  const issDot = useRef<THREE.Mesh>(null);
+  const issR = 1 + 420 / 6371;
+  const trainR = 1 + 550 / 6371;
+  const TRAIN = 14;
+  const parts = useMemo(() => {
+    const issLine = makeRing(ISS_INC, issR, "#9fe9ff", 0.34);
+    const trainLine = makeRing(STARLINK_INC, trainR, "#cfe6ff", 0.12);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(TRAIN * 3), 3));
+    const points = new THREE.Points(geometry, new THREE.PointsMaterial({ color: "#eaf6ff", size: 2.4, sizeAttenuation: false, transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false }));
+    points.frustumCulled = false;
+    return { issLine, trainLine, points, geometry };
+  }, [issR, trainR]);
+  useEffect(
+    () => () => {
+      for (const object of [parts.issLine, parts.trainLine, parts.points]) {
+        object.geometry.dispose();
+        (object.material as THREE.Material).dispose();
+      }
+    },
+    [parts],
+  );
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime * WARP;
+    if (issGroup.current) issGroup.current.rotation.y = 0.9 - EARTH_RATE * t;
+    if (trainGroup.current) trainGroup.current.rotation.y = 2.3 - EARTH_RATE * t;
+    const u = 1.1 + ((Math.PI * 2) / (92.68 * 60)) * t;
+    if (issDot.current) issDot.current.position.set(Math.cos(u) * issR, Math.sin(u) * Math.sin(ISS_INC) * issR, Math.sin(u) * Math.cos(ISS_INC) * issR);
+    const attribute = parts.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const u0 = 4.0 + ((Math.PI * 2) / (95.6 * 60)) * t;
+    for (let k = 0; k < TRAIN; k += 1) {
+      const a = u0 - k * 0.011;
+      attribute.setXYZ(k, Math.cos(a) * trainR, Math.sin(a) * Math.sin(STARLINK_INC) * trainR, Math.sin(a) * Math.cos(STARLINK_INC) * trainR);
+    }
+    attribute.needsUpdate = true;
+  });
+  return (
+    <group>
+      <group ref={issGroup}>
+        <primitive object={parts.issLine} />
+        <mesh ref={issDot}>
+          <sphereGeometry args={[0.011, 10, 10]} />
+          <meshBasicMaterial color="#ffffff" toneMapped={false} />
+        </mesh>
+      </group>
+      <group ref={trainGroup}>
+        <primitive object={parts.trainLine} />
+        <primitive object={parts.points} />
+      </group>
+    </group>
+  );
+}
+
+/** Pulsing markers on every pad with an upcoming launch, colour-coded by how soon (gold <24 h, ice <7 d, steel later). One instanced draw each. */
+function LiveSites({ sites, spin }: { sites: LaunchSummary[]; spin: MutableRefObject<Spin> }) {
+  const data = useMemo(() => {
+    const now = Date.now();
+    const best = new Map<number, { launch: LaunchSummary; net: number }>();
+    for (const launch of sites) {
+      const net = Date.parse(launch.net);
+      if (!Number.isFinite(net) || net < now - 20 * 60 * 1000 || !Number.isFinite(launch.pad.latitude) || !Number.isFinite(launch.pad.longitude)) continue;
+      const current = best.get(launch.pad.id);
+      if (!current || net < current.net) best.set(launch.pad.id, { launch, net });
+    }
+    const list = [...best.values()].slice(0, 60).map(({ launch, net }, index) => {
+      const hours = (net - now) / 3600000;
+      const color = new THREE.Color(hours <= 24 ? "#ffd08a" : hours <= 168 ? "#8fe3ff" : "#6f9fc2");
+      const p = latLonToVec(launch.pad.latitude, launch.pad.longitude, 1.006);
+      const position = new THREE.Vector3(p.x, p.y, p.z);
+      const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), position.clone().normalize());
+      return { position, quaternion, color, speed: hours <= 24 ? 1.5 : hours <= 168 ? 0.95 : 0.55, offset: (index * 0.37) % 1 };
+    });
+    return list;
+  }, [sites]);
+  const meshes = useMemo(() => {
+    const material = (opacity: number) => new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+    const rings = new THREE.InstancedMesh(new THREE.RingGeometry(0.009, 0.0125, 28), material(0.9), Math.max(1, data.length));
+    const cores = new THREE.InstancedMesh(new THREE.CircleGeometry(0.0065, 14), material(1), Math.max(1, data.length));
+    const m = new THREE.Matrix4();
+    const unit = new THREE.Vector3(1, 1, 1);
+    data.forEach((item, index) => {
+      m.compose(item.position, item.quaternion, unit);
+      cores.setMatrixAt(index, m);
+      cores.setColorAt(index, item.color);
+    });
+    rings.count = data.length;
+    cores.count = data.length;
+    rings.frustumCulled = false;
+    cores.frustumCulled = false;
+    return { rings, cores };
+  }, [data]);
+  useEffect(
+    () => () => {
+      for (const mesh of [meshes.rings, meshes.cores]) {
+        mesh.geometry.dispose();
+        (mesh.material as THREE.Material).dispose();
+        mesh.dispose();
+      }
+    },
+    [meshes],
+  );
+  const tmp = useMemo(() => ({ m: new THREE.Matrix4(), s: new THREE.Vector3(), c: new THREE.Color() }), []);
+  useFrame(({ clock }) => {
+    if (!data.length) return;
+    const state = spin.current;
+    const zoom = Math.max(0.55, Math.min(1.9, state.dist / Math.max(1, state.baseDist || 3.5)));
+    const t = clock.elapsedTime;
+    data.forEach((item, index) => {
+      const phase = (t * item.speed * 0.5 + item.offset) % 1;
+      tmp.s.setScalar((0.7 + phase * 2.6) * zoom);
+      tmp.m.compose(item.position, item.quaternion, tmp.s);
+      meshes.rings.setMatrixAt(index, tmp.m);
+      tmp.c.copy(item.color).multiplyScalar(Math.pow(1 - phase, 1.4) * 1.1);
+      meshes.rings.setColorAt(index, tmp.c);
+    });
+    meshes.rings.instanceMatrix.needsUpdate = true;
+    if (meshes.rings.instanceColor) meshes.rings.instanceColor.needsUpdate = true;
+    if (meshes.cores.instanceMatrix) meshes.cores.instanceMatrix.needsUpdate = true;
+    if (meshes.cores.instanceColor) meshes.cores.instanceColor.needsUpdate = true;
+  });
+  return (
+    <group>
+      <primitive object={meshes.rings} />
+      <primitive object={meshes.cores} />
+    </group>
+  );
+}
+
+/** Faint arcs for the most recent flown launches (approximate ascent corridors). */
+function RecentArcs({ recent }: { recent: LaunchSummary[] }) {
+  const lines = useMemo(
+    () =>
+      recent.slice(0, 5).map((launch) => {
+        const points = decimateTrack(corridorOf(approximateTrajectory(launch).points));
+        const positions = new Float32Array(points.length * 3);
+        points.forEach((point, index) => {
+          const v = latLonToVec(point.lat, point.lon, 1 + (point.altKm / 6371) * ALT);
+          positions[index * 3] = v.x;
+          positions[index * 3 + 1] = v.y;
+          positions[index * 3 + 2] = v.z;
+        });
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+        const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: "#8fe3ff", transparent: true, opacity: 0.2, depthWrite: false, toneMapped: false }));
+        line.frustumCulled = false;
+        return line;
+      }),
+    [recent],
+  );
+  useEffect(
+    () => () => {
+      for (const line of lines) {
+        line.geometry.dispose();
+        (line.material as THREE.Material).dispose();
+      }
+    },
+    [lines],
+  );
+  return (
+    <group>
+      {lines.map((line) => (
+        <primitive key={line.uuid} object={line} />
+      ))}
+    </group>
+  );
+}
+
 export function GlobeScene({
   launches,
   selectedId,
@@ -617,6 +880,8 @@ export function GlobeScene({
   spin,
   reduce,
   replayLaunch = null,
+  sites = [],
+  recent = [],
 }: {
   launches: LaunchSummary[];
   selectedId: string | null;
@@ -624,6 +889,10 @@ export function GlobeScene({
   spin: MutableRefObject<Spin>;
   reduce: boolean;
   replayLaunch?: LaunchSummary | null;
+  /** Launches whose pads get pulsing live markers. */
+  sites?: LaunchSummary[];
+  /** Recently flown launches drawn as faint arcs. */
+  recent?: LaunchSummary[];
 }) {
   const tracks = useMemo(() => {
     const upcoming = launches
@@ -638,7 +907,7 @@ export function GlobeScene({
     push(launches.find((launch) => launch.id === selectedId) ?? upcoming[0]);
     return picked.map((launch) => ({
       id: launch.id,
-      color: vehicleHue(launch.vehicle.family) === "red" ? "#ff3348" : "#7ef0ff",
+      color: vehicleHue(launch.vehicle.family) === "red" ? "#ffb35c" : "#7ef0ff",
       points: decimateTrack(corridorOf(approximateTrajectory(launch).points)),
     }));
   }, [launches, selectedId]);
@@ -649,10 +918,13 @@ export function GlobeScene({
   }, [launches, focusId, replayLaunch]);
   return (
     <>
-      <Sky />
+      <Sky spin={spin} />
       <Earth />
       <Atmosphere />
       <Markers launches={launches} spin={spin} />
+      <LiveSites sites={sites} spin={spin} />
+      <RecentArcs recent={recent} />
+      <Orbits />
       {tracks.map((track) => (
         <Trail key={track.id} points={track.points} color={track.color} animate={!reduce && track.id === (selectedId ?? tracks[0]?.id)} />
       ))}

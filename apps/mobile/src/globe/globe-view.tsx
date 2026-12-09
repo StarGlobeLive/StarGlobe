@@ -29,6 +29,8 @@ export function GlobeView({
   watching,
   onTap,
   zoomTop,
+  sites,
+  recent,
 }: {
   launches: LaunchSummary[];
   selectedId: string | null;
@@ -41,6 +43,8 @@ export function GlobeView({
   /** A short tap on the globe (not a drag). */
   onTap?: () => void;
   zoomTop: number;
+  sites?: LaunchSummary[];
+  recent?: LaunchSummary[];
 }) {
   const tapRef = useRef(onTap);
   tapRef.current = onTap;
@@ -163,7 +167,7 @@ export function GlobeView({
             gl.setClearColor("#03060c");
           }}
         >
-          <GlobeScene launches={tracked} selectedId={selectedId} focusId={focusId} spin={spin} reduce={reduce} replayLaunch={watching && !reduce ? selected : null} />
+          <GlobeScene launches={tracked} selectedId={selectedId} focusId={focusId} spin={spin} reduce={reduce} replayLaunch={watching && !reduce ? selected : null} sites={sites} recent={recent} />
         </Canvas>
         <View style={StyleSheet.absoluteFill} {...responder.panHandlers} />
         <View style={[styles.zoom, { top: zoomTop }]} pointerEvents="box-none">
@@ -224,7 +228,7 @@ const styles = StyleSheet.create({
   },
   site: { position: "absolute", flexDirection: "row", alignItems: "center", gap: 4 },
   siteDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: "#7ef0ff" },
-  siteDotHot: { backgroundColor: "#ff3355" },
+  siteDotHot: { backgroundColor: "#ffb35c" },
   siteText: {
     color: "#bff6ff",
     letterSpacing: 0.8,
@@ -232,7 +236,7 @@ const styles = StyleSheet.create({
     textShadowRadius: 3,
     textShadowOffset: { width: 0, height: 0 },
   },
-  siteTextHot: { color: "#ff8a9c" },
+  siteTextHot: { color: "#ffd29b" },
   watch: {
     position: "absolute",
     left: 12,

@@ -12,7 +12,7 @@ export function PreviewSheet({ launch, bottom, reduce, onClose }: { launch: Laun
   const profile = replayProfileFor(launch);
   const snap = useSyncExternalStore(subscribeReplay, getReplaySnapshot, getReplaySnapshot);
   const red = profile.accent === "red";
-  const accent = red ? C.red : C.cyan;
+  const accent = red ? C.warm : C.cyan;
   const caption = replayCaption(launch);
   const enter = useRef(new Animated.Value(0)).current;
   const drag = useRef(new Animated.Value(0)).current;

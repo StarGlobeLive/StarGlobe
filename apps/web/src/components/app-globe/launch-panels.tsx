@@ -16,7 +16,7 @@ function Row({ launch, onOpen }: { launch: LaunchSummary; onOpen: (launch: Launc
   return (
     <button type="button" onClick={() => onOpen(launch)} className="flex w-full items-center gap-2 rounded-xl border border-cyan/10 bg-white/[0.02] px-3 py-2 text-left hover:border-cyan/40">
       <span className="min-w-0 flex-1">
-        <span className={`block truncate text-sm font-medium ${launch.vehicle.family === "starship" ? "text-flare" : ""}`}>{missionShortName(launch.name)}</span>
+        <span className={`block truncate text-sm font-medium ${launch.vehicle.family === "starship" ? "text-warm" : ""}`}>{missionShortName(launch.name)}</span>
         <span className="block truncate text-xs text-mist">
           {formatWhen(launch)} · {launch.vehicle.name} · {launch.pad.locationName || launch.pad.name}
         </span>
@@ -117,8 +117,8 @@ export function LaunchDetailView({
       </button>
       <div>
         <div className="font-mono text-[10px] tracking-[0.2em] text-mist">{launch.provider.toUpperCase()}</div>
-        <h2 className={`text-xl font-semibold ${launch.vehicle.family === "starship" ? "text-flare" : ""}`}>{launch.missionName || missionShortName(launch.name)}</h2>
-        <div className="mt-1 font-mono text-2xl tabular-nums text-flare" suppressHydrationWarning>
+        <h2 className={`text-xl font-semibold ${launch.vehicle.family === "starship" ? "text-warm" : ""}`}>{launch.missionName || missionShortName(launch.name)}</h2>
+        <div className="mt-1 font-mono text-2xl tabular-nums text-warm" suppressHydrationWarning>
           {countdownText(launch, now)}
         </div>
         <div className="text-xs text-mist">NET {formatWhen(launch)}</div>
@@ -135,8 +135,8 @@ export function LaunchDetailView({
         <Fact label="Booster" value={booster ? `${booster.serial}${booster.flightNumber ? ` · flight ${booster.flightNumber}` : ""}` : null} />
         <Fact label="Landing" value={booster?.landing ? [booster.landing.type, booster.landing.location].filter(Boolean).join(" · ") || (booster.landing.attempt ? "Attempt" : "None") : null} />
       </div>
-      <div className="rounded-2xl border border-flare/40 bg-gradient-to-br from-flare/[0.08] to-transparent p-3" data-ui="starglobe-take">
-        <div className="font-mono text-[10px] tracking-[0.22em] text-flare">STARGLOBE TAKE</div>
+      <div className="rounded-2xl border border-warm/40 bg-gradient-to-br from-warm/[0.08] to-transparent p-3" data-ui="starglobe-take">
+        <div className="font-mono text-[10px] tracking-[0.22em] text-warm">STARGLOBE TAKE</div>
         <p className="mt-1 text-sm leading-relaxed text-white/90" suppressHydrationWarning>
           {take}
         </p>
@@ -157,7 +157,7 @@ export function LaunchDetailView({
           </Link>
         ) : null}
         {webcast ? (
-          <a href={webcast.url} target="_blank" rel="noreferrer" className="flex-1 rounded-full border border-flare/60 px-3 py-2 text-center text-sm text-flare">
+          <a href={webcast.url} target="_blank" rel="noreferrer" className="flex-1 rounded-full border border-warm/60 px-3 py-2 text-center text-sm text-warm">
             Webcast
           </a>
         ) : null}

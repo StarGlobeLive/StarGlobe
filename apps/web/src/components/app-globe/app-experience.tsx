@@ -1,6 +1,6 @@
 "use client";
 
-import { countdownParts, formatReplayClock, formatWhen, isUpcoming, missionShortName, pad2, replayCaption, replayProfileFor, type LaunchSummary } from "@starglobe/data";
+import { countdownParts, formatReplayClock, formatWhen, isUpcoming, missionShortName, pad2, replayCaption, replayProfileFor, tickerInfo, type LaunchSummary } from "@starglobe/data";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -8,7 +8,7 @@ import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./hub-panels";
 import { LaunchDetailView, LaunchesPanel } from "./launch-panels";
 import { armReplay, getReplaySnapshot, replayClock, seekReplay, stopReplay, subscribeReplay, type ReplaySpeed } from "./replay-clock";
 
-export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/962785c2-5469-4c2d-a20a-d54a23ae5f21";
+export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/420d8346-b38b-4ad6-9218-9a1ffed67ec0";
 
 const GlobeStage = dynamic(() => import("./globe-stage"), {
   ssr: false,
@@ -41,7 +41,7 @@ const TITLES: Record<TabId, string> = {
   next: "Next launch",
   launches: "Launches",
   starship: "Starship",
-  eng: "Engineering",
+  eng: "Engineering Starship",
   news: "News",
   app: "Get the app",
   more: "More",
@@ -81,19 +81,35 @@ function useReducedMotion() {
 function CountdownPill({ launch, onOpen }: { launch: LaunchSummary | null; onOpen: () => void }) {
   const now = useNow();
   if (!launch) return null;
+  const info = tickerInfo(launch, now);
+  const glow = { textShadow: "0 0 14px rgba(255,40,70,0.9), 0 0 3px rgba(255,68,87,0.8)" };
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-16">
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-label="Open the next launch"
-        data-ui="countdown-pill"
-        className="pointer-events-auto flex max-w-full items-center gap-2 rounded-full border border-flare/60 bg-[rgba(40,4,10,0.78)] px-3 py-1 shadow-[0_0_18px_rgba(255,51,72,0.35)] backdrop-blur"
-      >
-        <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-flare motion-reduce:animate-none" />
-        <span className="truncate font-mono text-[11px] tracking-[0.12em] text-[#ffb3bd]">{missionShortName(launch.name).toUpperCase()}</span>
-        <span suppressHydrationWarning className="shrink-0 font-mono text-[11px] tabular-nums text-flare">
-          {countdownText(launch, now)}
+    <div className="pointer-events-none absolute inset-x-0 top-2 z-30 flex justify-center px-16">
+      <button type="button" onClick={onOpen} aria-label="Open the next launch" data-ui="countdown-pill" className="pointer-events-auto flex max-w-full flex-col items-center">
+        <span className="flex items-center gap-1.5 font-mono text-[10px] font-bold tracking-[0.3em] text-[#ff6b84]">
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-flare motion-reduce:animate-none" />
+          NEXT LAUNCH
+        </span>
+        {info.digits ? (
+          <span suppressHydrationWarning className="relative mt-0.5 font-mono text-[26px] font-bold leading-none tabular-nums tracking-[0.04em] sm:text-[32px]">
+            <span aria-hidden className="absolute inset-0 text-flare/10">
+              T-88:88:88:88
+            </span>
+            <span className="relative text-flare" style={glow}>
+              {info.digits}
+            </span>
+          </span>
+        ) : (
+          <span suppressHydrationWarning className="mt-0.5 font-mono text-[22px] font-bold leading-none text-flare sm:text-[26px]" style={glow}>
+            {info.when}
+          </span>
+        )}
+        <span className="mt-1.5 flex max-w-full flex-col items-center rounded-xl border border-flare/55 bg-[rgba(38,5,12,0.76)] px-3 py-1 backdrop-blur">
+          <span className="max-w-full truncate font-mono text-[10px] font-bold tracking-[0.12em] text-[#ff6b84]">
+            {info.operator.toUpperCase()} · {info.rocket.toUpperCase()}
+          </span>
+          <span className="max-w-full truncate text-[13px] font-semibold text-white">{info.mission}</span>
+          {info.payload ? <span className="max-w-full truncate text-[11px] text-white/60">{info.payload}</span> : null}
         </span>
       </button>
     </div>
@@ -110,20 +126,20 @@ function PreviewHud({ launch, onClose }: { launch: LaunchSummary; onClose: () =>
   return (
     <div className="absolute inset-x-2 bottom-[76px] z-20 rounded-3xl border border-cyan/25 bg-[rgba(5,12,22,0.82)] p-3 shadow-[0_0_30px_rgba(0,0,0,0.5)] backdrop-blur-xl md:inset-x-auto md:left-4 md:w-[340px]" data-ui="preview-hud">
       <div className="flex items-center gap-2">
-        <span className={`font-mono text-[10px] tracking-[0.2em] ${red ? "text-flare" : "text-cyan"}`}>{caption.toUpperCase()}</span>
+        <span className={`font-mono text-[10px] tracking-[0.2em] ${red ? "text-warm" : "text-cyan"}`}>{caption.toUpperCase()}</span>
         <span className="truncate text-xs text-mist">{missionShortName(launch.name)}</span>
         <button type="button" onClick={onClose} aria-label="Close flight path" className="-my-2 -mr-1 ml-auto grid h-11 w-11 place-items-center rounded-full bg-white/10 text-lg text-white hover:bg-white/20">
           ✕
         </button>
       </div>
       <div className="mt-1 flex items-end gap-3">
-        <span className={`font-mono text-2xl tabular-nums ${red ? "text-flare" : "text-cyan"}`}>{formatReplayClock(snap.tSec)}</span>
+        <span className={`font-mono text-2xl tabular-nums ${red ? "text-warm" : "text-cyan"}`}>{formatReplayClock(snap.tSec)}</span>
         <span className="pb-1 text-xs text-mist">
           {snap.altKm.toFixed(0)} km · {Math.round(snap.speedKmh).toLocaleString("en-US")} km/h
         </span>
       </div>
       <div className="h-1 overflow-hidden rounded-full bg-white/10">
-        <div className={`h-full ${red ? "bg-flare" : "bg-cyan"}`} style={{ width: `${Math.min(100, (snap.tSec / profile.durationSec) * 100)}%` }} />
+        <div className={`h-full ${red ? "bg-warm" : "bg-cyan"}`} style={{ width: `${Math.min(100, (snap.tSec / profile.durationSec) * 100)}%` }} />
       </div>
       <p className="mt-1 min-h-[1.25rem] text-sm text-white/85">{snap.callout}</p>
       <div className="mt-1 flex items-center gap-1.5">
@@ -165,7 +181,7 @@ export function AppQrBlock() {
   return (
     <div className="grid gap-3">
       <div className="flex items-center gap-2">
-        <span className="rounded-full border border-flare/60 px-2 py-0.5 font-mono text-[10px] tracking-[0.2em] text-flare">PREVIEW</span>
+        <span className="rounded-full border border-cyan/50 px-2 py-0.5 font-mono text-[10px] tracking-[0.2em] text-cyan">PREVIEW</span>
         <span className="text-sm text-mist">iPhone and Android, via Expo Go</span>
       </div>
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -222,9 +238,18 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
     for (const launch of launches) seen.current.set(launch.id, launch);
     const ahead = [...seen.current.values()].filter((launch) => isUpcoming(launch, clock)).sort((a, b) => Date.parse(a.net) - Date.parse(b.net));
     const precise = ahead.find((launch) => launch.netPrecision === "SEC" || launch.netPrecision === "MIN" || launch.netPrecision === "HR");
-    return precise ?? ahead[0] ?? null;
+    return precise ?? ahead.find((launch) => launch.netPrecision === "DAY") ?? ahead[0] ?? null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [launches, clock]);
+  const siteLaunches = useMemo(() => [...world, ...launches].filter((launch) => isUpcoming(launch, clock)), [world, launches, clock]);
+  const recentLaunches = useMemo(
+    () =>
+      world
+        .filter((launch) => Date.parse(launch.net) < clock - 3600000 && launch.status.abbrev === "Success")
+        .sort((a, b) => Date.parse(b.net) - Date.parse(a.net))
+        .slice(0, 5),
+    [world, clock],
+  );
   const globeLaunches = useMemo(() => {
     const pool = upcoming.length ? upcoming : launches.slice(0, 6);
     const next = pool.slice(0, 5);
@@ -272,7 +297,7 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
   return (
     <main className="fixed inset-0 overflow-hidden bg-ink" data-ui="app-home">
       <h1 className="sr-only">StarGlobe, live SpaceX launch globe</h1>
-      <GlobeStage launches={globeLaunches} selectedId={activeId} focusId={selectedId} reduce={reduce} replayLaunch={preview} onTap={() => (preview ? stopPath() : tab ? setTab(null) : undefined)} />
+      <GlobeStage sites={siteLaunches} recent={recentLaunches} launches={globeLaunches} selectedId={activeId} focusId={selectedId} reduce={reduce} replayLaunch={preview} onTap={() => (preview ? stopPath() : tab ? setTab(null) : undefined)} />
       <Link href="/" className="absolute left-3 top-3 z-30 font-mono text-[10px] tracking-[0.32em] text-cyan/80 md:left-5">
         STARGLOBE
       </Link>
@@ -364,7 +389,7 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
       </section>
 
       <p className="pointer-events-none absolute inset-x-0 bottom-[66px] z-10 text-center font-mono text-[9px] tracking-[0.18em] text-mist/60">
-        STARGLOBE · Unofficial fan project, not affiliated with SpaceX
+        STARGLOBE · Unofficial fan project, not affiliated with SpaceX · Astrophotography © Wim Bocanete
       </p>
       <nav aria-label="Sections" className="absolute bottom-3 left-1/2 z-30 flex max-w-[calc(100vw-16px)] -translate-x-1/2 gap-0.5 overflow-x-auto rounded-full border border-cyan/20 bg-[rgba(5,12,22,0.62)] p-1 shadow-[0_0_24px_rgba(0,0,0,0.45)] backdrop-blur-xl [scrollbar-width:none]" role="tablist">
         {TABS.map((item) => {
@@ -376,7 +401,7 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
               role="tab"
               aria-selected={on}
               onClick={() => toggle(item.id)}
-              className={`shrink-0 rounded-full px-2.5 py-2 text-[13px] transition-colors sm:px-4 ${on ? "bg-cyan/15 text-white" : item.id === "starship" ? "text-flare" : "text-mist hover:text-white"}`}
+              className={`shrink-0 rounded-full px-2.5 py-2 text-[13px] transition-colors sm:px-4 ${on ? "bg-cyan/15 text-white" : item.id === "starship" ? "text-warm" : "text-mist hover:text-white"}`}
             >
               {item.label}
             </button>

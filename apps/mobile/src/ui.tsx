@@ -49,7 +49,7 @@ export function Glass({ style, intensity = 45, children }: { style?: StyleProp<V
     return (
       <View style={[{ overflow: "hidden" }, style]}>
         <Blur intensity={intensity} tint="dark" style={StyleSheet.absoluteFill} />
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(6,12,22,0.52)" }]} />
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(7,13,26,0.55)" }]} />
         {children}
       </View>
     );
@@ -83,13 +83,17 @@ export function Icon({ name, size = 22, color = "#fff" }: { name: IconName; size
 }
 
 export const C = {
-  cyan: "#7ef0ff",
-  red: "#ff3355",
+  cyan: "#8fe3ff",
+  /** Live signal only (countdowns, failures). */
+  red: "#ff4457",
   redSoft: "#ff6b84",
+  /** Warm secondary for highlights (Starship, firsts). */
+  warm: "#ffc78a",
+  navy: "#070e1b",
   text: "#ffffff",
   dim: "#93b0c4",
   faint: "#6e8796",
-  line: "rgba(126,240,255,0.14)",
+  line: "rgba(143,227,255,0.14)",
   fill: "rgba(255,255,255,0.06)",
   fillStrong: "rgba(255,255,255,0.1)",
   green: "#5ee6a0",
@@ -108,7 +112,7 @@ export const T = StyleSheet.create({
 
 /** Section header in the iOS grouped-list style. */
 export function SectionLabel({ children, red }: { children: ReactNode; red?: boolean }) {
-  return <Text style={[T.section, red && { color: C.redSoft }]}>{children}</Text>;
+  return <Text style={[T.section, red && { color: C.warm }]}>{children}</Text>;
 }
 
 /** Inset grouped container with hairline separators between children. */

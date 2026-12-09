@@ -52,7 +52,7 @@ function LaunchRow({ launch, onOpen }: { launch: LaunchSummary; onOpen: (launch:
   return (
     <Row
       title={missionShortName(launch.name)}
-      titleColor={red ? C.red : undefined}
+      titleColor={red ? C.warm : undefined}
       subtitle={`${formatWhen(launch)} · ${launch.vehicle.name} · ${launch.pad.locationName || launch.pad.name}`}
       trailing={<Text style={styles.badge}>{launch.status.abbrev}</Text>}
       onPress={() => onOpen(launch)}
@@ -114,7 +114,7 @@ export function LaunchDetailPanel({
         <Text style={styles.back}>Launches</Text>
       </Pressable>
       <Text style={T.caption}>{launch.provider.toUpperCase()}</Text>
-      <Text style={[T.title, vehicleHue(launch.vehicle.family) === "red" && { color: C.red }]}>{launch.missionName || missionShortName(launch.name)}</Text>
+      <Text style={[T.title, vehicleHue(launch.vehicle.family) === "red" && { color: C.warm }]}>{launch.missionName || missionShortName(launch.name)}</Text>
       <Text style={styles.count2}>{countdownText(launch, now)}</Text>
       <Text style={T.sub}>NET {formatWhen(launch)}</Text>
       <View style={styles.actions}>
@@ -145,8 +145,8 @@ export function LaunchDetailPanel({
       {launch.missionDescription ? <Text style={styles.desc}>{launch.missionDescription}</Text> : null}
       {webcast ? (
         <Pressable onPress={() => Linking.openURL(webcast.url).catch(() => undefined)} style={[styles.btn, styles.btnRed, { marginTop: 8 }]}>
-          <Icon name="logo-youtube" size={16} color="#ff5a70" />
-          <Text style={[styles.btnText, { color: "#ff5a70" }]}>Webcast · {webcast.publisher ?? webcast.title}</Text>
+          <Icon name="logo-youtube" size={16} color="#dbeaf3" />
+          <Text style={[styles.btnText, { color: "#dbeaf3" }]}>Webcast · {webcast.publisher ?? webcast.title}</Text>
         </Pressable>
       ) : null}
     </ScrollView>
@@ -166,12 +166,12 @@ const styles = StyleSheet.create({
   factLabel: { width: 78, color: "rgba(147,176,196,0.85)", fontSize: 12, paddingTop: 1 },
   factValue: { flex: 1, color: "rgba(255,255,255,0.92)", fontSize: 14 },
   desc: { color: C.dim, fontSize: 13, lineHeight: 19, marginTop: 6 },
-  take: { borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,51,85,0.5)", borderRadius: 16, padding: 12, backgroundColor: "rgba(60,6,16,0.35)", marginTop: 12 },
-  takeKicker: { color: C.redSoft, fontSize: 10, letterSpacing: 1.8, marginBottom: 4 },
+  take: { borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(143,227,255,0.3)", borderRadius: 16, padding: 12, backgroundColor: "rgba(143,227,255,0.06)", marginTop: 12 },
+  takeKicker: { color: C.warm, fontSize: 10, letterSpacing: 1.8, marginBottom: 4 },
   takeText: { color: "rgba(255,255,255,0.92)", fontSize: 14, lineHeight: 20 },
   actions: { flexDirection: "row", gap: 8, marginTop: 14 },
   btn: { flex: 1, minHeight: 46, borderRadius: 14, borderWidth: 1, borderColor: "rgba(126,240,255,0.5)", flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center", paddingHorizontal: 10 },
   btnFill: { backgroundColor: C.cyan, borderColor: C.cyan },
-  btnRed: { borderColor: "rgba(255,51,85,0.7)" },
+  btnRed: { borderColor: "rgba(143,227,255,0.4)" },
   btnText: { color: C.cyan, fontSize: 14, fontWeight: "600" },
 });

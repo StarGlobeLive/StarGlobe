@@ -47,7 +47,7 @@ function milestoneDate(item: Milestone) {
 }
 
 function H({ children, red }: { children: ReactNode; red?: boolean }) {
-  return <Text style={[s.h, red && { color: "#ff6b84" }]}>{children}</Text>;
+  return <Text style={[s.h, red && { color: "#ffc78a" }]}>{children}</Text>;
 }
 
 function Sources({ links }: { links: HubLink[] }) {
@@ -112,7 +112,7 @@ function FlightDetail({ flight, api, onBack }: { flight: HubFlight; api: string;
       </View>
       {flight.webcasts.map((link) => (
         <Pressable key={link.url} onPress={() => open(link.url)} style={[s.btn, s.btnRed]}>
-          <Text style={[s.btnText, { color: "#ff5a70" }]}>▶ {link.label}</Text>
+          <Text style={[s.btnText, { color: "#dbeaf3" }]}>▶ {link.label}</Text>
         </Pressable>
       ))}
       <H>OBJECTIVES</H>
@@ -173,13 +173,13 @@ export function StarshipHubPanel({ launches, api, onPreview }: { launches: Launc
       {upcoming.length ? (
         upcoming.map((launch) => (
           <View key={launch.id} style={[hudStyles.card, s.redCard]}>
-            <Text style={[s.title, { color: "#ff3355" }]}>{missionShortName(launch.name)}</Text>
+            <Text style={s.title}>{missionShortName(launch.name)}</Text>
             <Text style={s.meta}>
               NET {formatWhen(launch)} · {launch.pad.name}
             </Text>
             <Text style={s.clock}>{countdownText(launch, now)}</Text>
             <Pressable onPress={() => onPreview(launch)} style={[s.btn, s.btnRedFill]}>
-              <Text style={[s.btnText, { color: "white" }]}>Preview flight path</Text>
+              <Text style={[s.btnText, { color: "#8fe3ff" }]}>Preview flight path</Text>
             </Pressable>
           </View>
         ))
@@ -212,12 +212,12 @@ export function StarshipHubPanel({ launches, api, onPreview }: { launches: Launc
             <Image source={{ uri: hubImageUrl(flight.images[0].thumb, api) }} style={s.thumb} />
           ) : (
             <View style={[s.thumb, s.thumbNum]}>
-              <Text style={{ color: "#ff3355", fontSize: 18 }}>{flight.flightNumber}</Text>
+              <Text style={{ color: "#ffc78a", fontSize: 18 }}>{flight.flightNumber}</Text>
             </View>
           )}
           <View style={{ flex: 1 }}>
             <View style={s.row}>
-              <Text style={[s.rowTitle, { color: "#ff3355" }]}>Flight {flight.flightNumber}</Text>
+              <Text style={s.rowTitle}>Flight {flight.flightNumber}</Text>
               <Badge flight={flight} />
             </View>
             <Text style={s.rowMeta} numberOfLines={1}>
@@ -240,7 +240,7 @@ export function StarshipHubPanel({ launches, api, onPreview }: { launches: Launc
         .reverse()
         .map((item) => (
           <View key={`${item.date}-${item.title}`} style={s.event}>
-            <View style={[s.dot, { backgroundColor: item.kind === "catch" ? "#ff3355" : item.kind === "license" ? "#ffc65a" : "#7ef0ff" }]} />
+            <View style={[s.dot, { backgroundColor: item.kind === "catch" ? "#ffc78a" : item.kind === "license" ? "#ffc65a" : "#7ef0ff" }]} />
             <View style={{ flex: 1 }}>
               <Text style={s.eventDate}>{milestoneDate(item)}</Text>
               <Text style={s.eventTitle}>{item.title}</Text>
@@ -274,13 +274,13 @@ type EngTab = "overview" | "blueprints" | "raptor" | "timeline" | "flights";
 export function EngineeringPanel() {
   const { width } = useWindowDimensions();
   const w = Math.min(width - 48, 420);
-  const [tab, setTab] = useState<EngTab>("overview");
+  const [tab, setTab] = useState<EngTab>("blueprints");
   return (
     <View style={{ flex: 1 }}>
       <Segmented
         options={[
-          { id: "overview", label: "Specs" },
           { id: "blueprints", label: "Blueprints" },
+          { id: "overview", label: "Specs" },
           { id: "raptor", label: "Engines" },
           { id: "timeline", label: "Timeline" },
           { id: "flights", label: "Updates" },
@@ -446,17 +446,17 @@ const s = StyleSheet.create({
   photo: { borderRadius: 14, overflow: "hidden", borderWidth: 1, borderColor: "rgba(126,240,255,0.2)", backgroundColor: "#000", marginVertical: 8 },
   caption: { color: "#93b0c4", fontSize: 9, paddingHorizontal: 6, paddingVertical: 4 },
   btn: { minHeight: 40, borderRadius: 20, borderWidth: 1, borderColor: "#7ef0ff", alignItems: "center", justifyContent: "center", paddingHorizontal: 10, marginTop: 8 },
-  btnRed: { borderColor: "rgba(255,51,85,0.7)" },
-  btnRedFill: { borderColor: "#ff3355", backgroundColor: "#ff3355" },
+  btnRed: { borderColor: "rgba(143,227,255,0.4)" },
+  btnRedFill: { borderColor: "rgba(143,227,255,0.55)", backgroundColor: "rgba(143,227,255,0.14)" },
   btnText: { color: "#7ef0ff", fontSize: 14, fontWeight: "600" },
-  redCard: { borderColor: "rgba(255,51,85,0.5)", backgroundColor: "rgba(60,6,16,0.45)" },
-  clock: { color: "#ff3355", fontSize: 22, fontVariant: ["tabular-nums"], marginTop: 6, fontWeight: "700" },
+  redCard: { borderColor: "rgba(143,227,255,0.28)", backgroundColor: "rgba(143,227,255,0.06)" },
+  clock: { color: "#8fe3ff", fontSize: 22, fontVariant: ["tabular-nums"], marginTop: 6, fontWeight: "700" },
   tile: { flex: 1, alignItems: "center", borderWidth: 1, borderColor: "rgba(126,240,255,0.2)", borderRadius: 14, paddingVertical: 8, backgroundColor: "rgba(7,17,29,0.55)" },
   tileNum: { fontSize: 22, fontVariant: ["tabular-nums"] },
   tileLabel: { color: "#93b0c4", fontSize: 8, letterSpacing: 1.2 },
   flightRow: { flexDirection: "row", alignItems: "center", gap: 10, borderWidth: 1, borderColor: "rgba(126,240,255,0.16)", borderRadius: 16, padding: 8, marginBottom: 6, backgroundColor: "rgba(7,17,29,0.55)" },
   thumb: { width: 54, height: 54, borderRadius: 12 },
-  thumbNum: { alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "rgba(255,51,85,0.4)" },
+  thumbNum: { alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "rgba(255,199,138,0.4)" },
   rowTitle: { color: "white", fontSize: 15, fontWeight: "600" },
   rowMeta: { color: "#93b0c4", fontSize: 12, marginTop: 2 },
   rowMeta2: { color: "rgba(255,255,255,0.7)", fontSize: 12, marginTop: 1 },
@@ -472,7 +472,7 @@ const s = StyleSheet.create({
   factLabel: { width: 96, color: "rgba(147,176,196,0.85)", fontSize: 12 },
   factValue: { flex: 1, color: "rgba(255,255,255,0.92)", fontSize: 13 },
   update: { flexDirection: "row", gap: 10, borderBottomWidth: 1, borderColor: "rgba(126,240,255,0.1)", paddingVertical: 7 },
-  updateNum: { color: "#ff3355", width: 22, fontSize: 14, fontWeight: "700" },
+  updateNum: { color: "#ffc78a", width: 22, fontSize: 14, fontWeight: "700" },
   mars: { borderWidth: 1, borderColor: "rgba(255,122,69,0.55)", borderRadius: 18, padding: 14, backgroundColor: "rgba(58,18,6,0.6)", marginBottom: 10 },
   marsKicker: { color: "#ff9a6a", fontSize: 10, letterSpacing: 2, marginBottom: 6 },
   seg: { flexDirection: "row", gap: 4, borderWidth: 1, borderColor: "rgba(126,240,255,0.18)", borderRadius: 20, padding: 3, marginBottom: 10 },

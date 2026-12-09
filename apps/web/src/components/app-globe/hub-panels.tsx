@@ -33,7 +33,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 const OUTCOME_STYLE = {
   success: "border-emerald-400/60 text-emerald-300 bg-emerald-400/10",
   partial: "border-amber-400/60 text-amber-300 bg-amber-400/10",
-  failure: "border-flare/70 text-[#ff8796] bg-flare/10",
+  failure: "border-[#ff8f8f]/60 text-[#ffb4a8] bg-[#ff8f8f]/10",
 } as const;
 
 function countdown(launch: LaunchSummary, now: number) {
@@ -135,7 +135,7 @@ export function FlightDetail({ flight, onBack }: { flight: HubFlight; onBack?: (
           <OutcomeBadge flight={flight} />
           <span className="font-mono text-[11px] text-mist">{day(flight.net)}</span>
         </div>
-        <h2 className="mt-1 text-2xl font-semibold text-flare">{flight.name}</h2>
+        <h2 className="mt-1 text-2xl font-semibold text-warm">{flight.name}</h2>
         <p className="text-sm text-mist">
           {[flight.booster && `Booster ${flight.booster.replace(/^B/, "")}`, flight.ship && `Ship ${flight.ship.replace(/^S/, "")}`, flight.pad, flight.site].filter(Boolean).join(" · ")}
         </p>
@@ -155,7 +155,7 @@ export function FlightDetail({ flight, onBack }: { flight: HubFlight; onBack?: (
       {flight.webcasts.length ? (
         <div className="flex flex-wrap gap-2">
           {flight.webcasts.map((link) => (
-            <a key={link.url} href={link.url} target="_blank" rel="noreferrer" className="flex-1 rounded-full border border-flare/60 px-3 py-2 text-center text-sm text-flare hover:bg-flare/10">
+            <a key={link.url} href={link.url} target="_blank" rel="noreferrer" className="flex-1 rounded-full border border-warm/60 px-3 py-2 text-center text-sm text-warm hover:bg-warm/10">
               ▶ {link.label}
             </a>
           ))}
@@ -171,7 +171,7 @@ export function FlightDetail({ flight, onBack }: { flight: HubFlight; onBack?: (
           ))}
         </ul>
       </Section>
-      <Section title="FIRSTS & MILESTONES" accent="text-flare">
+      <Section title="FIRSTS & MILESTONES" accent="text-warm">
         <ul className="space-y-1 text-sm text-white/85">
           {flight.firsts.map((item) => (
             <li key={item}>★ {item}</li>
@@ -226,20 +226,20 @@ export function StarshipHubPanel({ launches, now, onPreview }: { launches: Launc
   if (open) return <FlightDetail flight={open} onBack={() => setOpen(null)} />;
   return (
     <div className="grid gap-5" data-ui="starship-hub">
-      <Section title="UPCOMING STARSHIP" accent="text-flare">
+      <Section title="UPCOMING STARSHIP" accent="text-warm">
         {upcoming.length ? (
           upcoming.map((launch) => (
-            <div key={launch.id} className="rounded-2xl border border-flare/40 bg-flare/[0.06] p-3">
-              <div className="font-semibold text-flare">{missionShortName(launch.name)}</div>
+            <div key={launch.id} className="rounded-2xl border border-cyan/20 bg-white/[0.04] p-3">
+              <div className="font-semibold text-warm">{missionShortName(launch.name)}</div>
               <div className="text-xs text-mist">
                 NET {formatWhen(launch)} · {launch.pad.name}
               </div>
-              <div className="mt-1 font-mono text-xl tabular-nums text-flare" suppressHydrationWarning>
+              <div className="mt-1 font-mono text-xl tabular-nums text-warm" suppressHydrationWarning>
                 {countdown(launch, now)}
               </div>
               <div className="mt-2 flex gap-2">
                 {onPreview ? (
-                  <button type="button" onClick={() => onPreview(launch)} className="flex-1 rounded-full bg-flare px-3 py-1.5 text-sm font-medium text-white">
+                  <button type="button" onClick={() => onPreview(launch)} className="flex-1 rounded-full border border-cyan/55 bg-cyan/10 px-3 py-1.5 text-sm font-medium text-cyan hover:bg-cyan/20">
                     Preview flight path
                   </button>
                 ) : null}
@@ -258,7 +258,7 @@ export function StarshipHubPanel({ launches, now, onPreview }: { launches: Launc
           ["FLIGHTS", score.flights, "text-white"],
           ["SUCCESS", score.success, "text-emerald-300"],
           ["PARTIAL", score.partial, "text-amber-300"],
-          ["FAILURE", score.failure, "text-[#ff8796]"],
+          ["FAILURE", score.failure, "text-[#ffb4a8]"],
         ].map(([label, value, color]) => (
           <div key={String(label)} className="rounded-2xl border border-cyan/15 bg-white/[0.03] py-2">
             <div className={`text-2xl tabular-nums ${color}`}>{value}</div>
@@ -273,11 +273,11 @@ export function StarshipHubPanel({ launches, now, onPreview }: { launches: Launc
               {flight.images[0] ? (
                 <img src={flight.images[0].thumb} alt="" loading="lazy" className="h-14 w-14 shrink-0 rounded-xl object-cover" />
               ) : (
-                <div className="grid h-14 w-14 shrink-0 place-items-center rounded-xl border border-flare/30 font-mono text-lg text-flare">{flight.flightNumber}</div>
+                <div className="grid h-14 w-14 shrink-0 place-items-center rounded-xl border border-warm/30 font-mono text-lg text-warm">{flight.flightNumber}</div>
               )}
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-2">
-                  <span className="font-semibold text-flare">Flight {flight.flightNumber}</span>
+                  <span className="font-semibold text-warm">Flight {flight.flightNumber}</span>
                   <OutcomeBadge flight={flight} />
                 </span>
                 <span className="block truncate text-xs text-mist">
@@ -294,7 +294,7 @@ export function StarshipHubPanel({ launches, now, onPreview }: { launches: Launc
         <ol className="grid gap-2 border-l border-cyan/20 pl-3">
           {events.map((item) => (
             <li key={`${item.date}-${item.title}`} className="relative">
-              <span className={`absolute -left-[17px] top-1.5 h-2 w-2 rounded-full ${item.kind === "catch" ? "bg-flare" : item.kind === "license" ? "bg-amber-300" : "bg-cyan"}`} />
+              <span className={`absolute -left-[17px] top-1.5 h-2 w-2 rounded-full ${item.kind === "catch" ? "bg-warm" : item.kind === "license" ? "bg-amber-300" : "bg-cyan"}`} />
               <div className="font-mono text-[10px] text-mist">{milestoneDate(item)}</div>
               <div className="text-sm text-white/90">{item.title}</div>
               <div className="text-xs text-mist">{item.detail}</div>
@@ -370,14 +370,14 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
 
 /** Engineering, split into segments: Specs, Blueprints, Engines, Timeline, Updates. */
 export function EngineeringPanel() {
-  const [tab, setTab] = useState<EngTab>("specs");
+  const [tab, setTab] = useState<EngTab>("blueprints");
   const devSteps = starshipMilestones.filter((item) => item.kind === "hop" || item.kind === "vehicle" || item.kind === "test" || item.kind === "catch" || item.kind === "pad");
   return (
     <div className="grid gap-4" data-ui="engineering">
       <Segmented
         options={[
-          { id: "specs", label: "Specs" },
           { id: "blueprints", label: "Blueprints" },
+          { id: "specs", label: "Specs" },
           { id: "engines", label: "Engines" },
           { id: "timeline", label: "Timeline" },
           { id: "updates", label: "Updates" },
@@ -449,7 +449,7 @@ export function EngineeringPanel() {
           <Table
             head={["FLT", "HARDWARE", "SOFTWARE / OPS"]}
             rows={flightUpdates.map((row) => [
-              <a key="f" href={row.source.url} target="_blank" rel="noreferrer" className="font-mono text-flare underline decoration-flare/30">
+              <a key="f" href={row.source.url} target="_blank" rel="noreferrer" className="font-mono text-warm underline decoration-warm/30">
                 {row.flight}
               </a>,
               row.hardware,

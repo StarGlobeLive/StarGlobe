@@ -30,7 +30,7 @@ function loadGlobeView(): GlobeViewType | null {
 
 const API = (process.env.EXPO_PUBLIC_API_BASE ?? "https://star-globe.vercel.app").replace(/\/$/, "");
 
-const TITLES: Record<TabId, string> = { next: "Next launch", launches: "Launches", registry: "Starship", eng: "Engineering", news: "News", alerts: "Alerts" };
+const TITLES: Record<TabId, string> = { next: "Next launch", launches: "Launches", registry: "Starship", eng: "Engineering Starship", news: "News", alerts: "Alerts" };
 
 type GlobeSlotProps = {
   launches: LaunchSummary[];
@@ -43,6 +43,8 @@ type GlobeSlotProps = {
   watching: boolean;
   onTap: () => void;
   zoomTop: number;
+  sites: LaunchSummary[];
+  recent: LaunchSummary[];
 };
 
 function GlobeSlot(props: GlobeSlotProps) {
@@ -113,7 +115,7 @@ export default function App() {
     const now = Date.now();
     const ahead = [...seen.current.values()].filter((launch) => isUpcoming(launch, now)).sort((a, b) => Date.parse(a.net) - Date.parse(b.net));
     const precise = ahead.find((launch) => launch.netPrecision === "SEC" || launch.netPrecision === "MIN" || launch.netPrecision === "HR");
-    return precise ?? ahead[0] ?? null;
+    return precise ?? ahead.find((launch) => launch.netPrecision === "DAY") ?? ahead[0] ?? null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [safeLaunches, minute]);
   const globeLaunches = useMemo(() => {
@@ -126,6 +128,19 @@ export default function App() {
     }
     return next.slice(0, 6);
   }, [nextLaunch, safeLaunches, selectedId, upcoming, world, preview]);
+  // Pads with an upcoming launch (pulsing markers) and the last few flown launches (faint arcs), from the world feed.
+  const siteLaunches = useMemo(() => {
+    const now = Date.now();
+    return [...world, ...safeLaunches].filter((launch) => isUpcoming(launch, now));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [world, safeLaunches, minute]);
+  const recentLaunches = useMemo(() => {
+    const now = Date.now();
+    return world
+      .filter((launch) => Date.parse(launch.net) < now - 3600000 && launch.status.abbrev === "Success")
+      .sort((a, b) => Date.parse(b.net) - Date.parse(a.net))
+      .slice(0, 5);
+  }, [world]);
   const activeId = selectedId ?? nextLaunch?.id ?? globeLaunches[0]?.id ?? null;
 
   const tabBottom = Math.max(insets.bottom, 10);
@@ -159,6 +174,8 @@ export default function App() {
             else if (tab) setTab(null);
           }}
           zoomTop={insets.top + 56}
+          sites={siteLaunches}
+          recent={recentLaunches}
         />
       </View>
       <Text pointerEvents="none" style={[styles.legal, { bottom: tabBottom + TAB_BAR_HEIGHT + 4 }]}>

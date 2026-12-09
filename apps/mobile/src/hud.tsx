@@ -1,4 +1,4 @@
-import { countdownParts, formatWhen, missionShortName, pad2, starglobeTake, vehicleHue, type LaunchSummary } from "@starglobe/data";
+import { countdownParts, formatWhen, missionShortName, pad2, starglobeTake, tickerInfo, vehicleHue, type LaunchSummary } from "@starglobe/data";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Easing, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { C, Glass, Group, Icon, Row, T, tap } from "./ui";
@@ -22,12 +22,25 @@ export function countdownText(launch: LaunchSummary, now: number) {
   return `T${parts.past ? "+" : "-"}${pad2(parts.days)}:${pad2(parts.hours)}:${pad2(parts.minutes)}:${pad2(parts.seconds)}`;
 }
 
+/** 24-style "NEXT LAUNCH" ticker: glowing segmented T- clock over a red info window. */
 export function CountdownPill({ launch, top, onPress }: { launch: LaunchSummary | null; top: number; onPress: () => void }) {
   const now = useNow();
+  const pulse = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 0.25, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
   if (!launch) return null;
+  const info = tickerInfo(launch, now);
   return (
-    // Side padding keeps the bell (left) and Expo Go's floating gear button (right) clear of the pill.
-    <View style={[styles.pillWrap, { top: top + 6 }]} pointerEvents="box-none">
+    // Side padding keeps the bell (left) and Expo Go's floating gear button (right) clear of the ticker.
+    <View style={[styles.pillWrap, { top: top + 4 }]} pointerEvents="box-none">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Open the next launch"
@@ -35,16 +48,40 @@ export function CountdownPill({ launch, top, onPress }: { launch: LaunchSummary 
           tap("light");
           onPress();
         }}
-        style={styles.pill}
-        hitSlop={8}
+        style={styles.tk}
+        hitSlop={6}
       >
-        <View style={styles.pillDot} />
-        <Text numberOfLines={1} style={styles.pillName}>
-          {missionShortName(launch.name)}
-        </Text>
-        <Text numberOfLines={1} style={styles.pillTime}>
-          {countdownText(launch, now)}
-        </Text>
+        <View style={styles.tkLabelRow}>
+          <Animated.View style={[styles.pillDot, { opacity: pulse }]} />
+          <Text style={styles.tkLabel}>NEXT LAUNCH</Text>
+        </View>
+        {info.digits ? (
+          <View style={styles.tkDigitsBox}>
+            <Text style={[styles.tkDigits, styles.tkGhost]} numberOfLines={1}>
+              T-88:88:88:88
+            </Text>
+            <Text style={[styles.tkDigits, styles.tkLive]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+              {info.digits}
+            </Text>
+          </View>
+        ) : (
+          <Text style={[styles.tkDigits, styles.tkLive, styles.tkWhen]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+            {info.when}
+          </Text>
+        )}
+        <View style={styles.tkWindow}>
+          <Text numberOfLines={1} style={styles.tkOp}>
+            {info.operator.toUpperCase()} · {info.rocket.toUpperCase()}
+          </Text>
+          <Text numberOfLines={1} style={styles.tkMission}>
+            {info.mission}
+          </Text>
+          {info.payload ? (
+            <Text numberOfLines={1} style={styles.tkPayload}>
+              {info.payload}
+            </Text>
+          ) : null}
+        </View>
       </Pressable>
     </View>
   );
@@ -66,7 +103,7 @@ export function GlassTabBar({ active, bottom, onSelect }: { active: TabId | null
       <View style={styles.tabRow}>
         {TABS.map((tab) => {
           const on = active === tab.id;
-          const color = on ? (tab.id === "registry" ? C.redSoft : C.cyan) : tab.id === "registry" ? "#ff8a9c" : "#a9c3d3";
+          const color = on ? (tab.id === "registry" ? C.warm : C.cyan) : tab.id === "registry" ? "#e8c9a6" : "#a9c3d3";
           return (
             <Pressable
               key={tab.id}
@@ -196,8 +233,8 @@ export function NextPanel({ launch, onWatch, onShow }: { launch: LaunchSummary |
   const red = vehicleHue(launch.vehicle.family) === "red";
   return (
     <ScrollView contentContainerStyle={styles.nextBody} showsVerticalScrollIndicator={false}>
-      <Text style={[T.title, red && { color: C.red }]}>{missionShortName(launch.name)}</Text>
-      <Text style={[styles.nextClock, red && { color: C.red }]}>{countdownText(launch, now)}</Text>
+      <Text style={[T.title, red && { color: C.warm }]}>{missionShortName(launch.name)}</Text>
+      <Text style={styles.nextClock}>{countdownText(launch, now)}</Text>
       <Text style={T.sub}>{formatWhen(launch)}</Text>
       <View style={styles.actions}>
         <Pressable onPress={() => { tap("medium"); onWatch(); }} style={[styles.action, styles.actionOn]}>
@@ -216,6 +253,7 @@ export function NextPanel({ launch, onWatch, onShow }: { launch: LaunchSummary |
       <Text style={styles.takeKicker}>STARGLOBE TAKE</Text>
       <Text style={T.body}>{starglobeTake(launch, null, now)}</Text>
       <Text style={[T.caption, { marginTop: 14 }]}>The preview draws the planned path (approximate) from the pad, with landing zones. Unofficial fan project, not affiliated with SpaceX.</Text>
+      <Text style={[T.caption, { marginTop: 6 }]}>Deep-space backdrop: Astrophotography © Wim Bocanete.</Text>
     </ScrollView>
   );
 }
@@ -232,28 +270,35 @@ export const hudStyles = StyleSheet.create({
   cardOn: { borderColor: "#7ef0ff" },
   title: { color: "white", fontSize: 17 },
   meta: { color: "#93b0c4", marginTop: 4 },
-  red: { color: "#ff3355" },
+  red: { color: "#ffc78a" },
   list: { paddingBottom: 28 },
 });
 
 const styles = StyleSheet.create({
-  pillWrap: { position: "absolute", left: 64, right: 84, alignItems: "center", zIndex: 50 },
-  pill: {
+  pillWrap: { position: "absolute", left: 60, right: 80, alignItems: "center", zIndex: 50 },
+  tk: { maxWidth: "100%", alignItems: "center" },
+  tkLabelRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  pillDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#ff4457" },
+  tkLabel: { color: "#ff6b84", fontSize: 10, letterSpacing: 3.2, fontWeight: "700" },
+  tkDigitsBox: { alignItems: "center", justifyContent: "center", marginTop: 1 },
+  tkDigits: { fontSize: 25, fontFamily: MONO, fontWeight: "700", letterSpacing: 1, fontVariant: ["tabular-nums"] },
+  tkGhost: { position: "absolute", color: "rgba(255,68,87,0.10)" },
+  tkLive: { color: "#ff4457", textShadowColor: "rgba(255,40,70,0.95)", textShadowRadius: 11, textShadowOffset: { width: 0, height: 0 } },
+  tkWhen: { fontSize: 21, marginTop: 1 },
+  tkWindow: {
+    marginTop: 4,
     maxWidth: "100%",
-    height: 32,
-    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 7,
-    paddingHorizontal: 13,
-    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 12,
     backgroundColor: "rgba(38,5,12,0.74)",
     borderWidth: 1,
-    borderColor: "rgba(255,51,85,0.7)",
+    borderColor: "rgba(255,68,87,0.55)",
   },
-  pillDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#ff3355" },
-  pillName: { color: "#ff6b84", fontSize: 11, letterSpacing: 0.4, flexShrink: 1 },
-  pillTime: { color: "#ff3355", flexShrink: 0, fontSize: 12, fontFamily: MONO, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  tkOp: { color: "#ff6b84", fontSize: 10, letterSpacing: 1.1, fontWeight: "700" },
+  tkMission: { color: "#ffffff", fontSize: 12.5, fontWeight: "600", marginTop: 1 },
+  tkPayload: { color: "rgba(255,255,255,0.62)", fontSize: 10.5, marginTop: 1 },
   tabBar: {
     position: "absolute",
     left: 12,
@@ -283,5 +328,5 @@ const styles = StyleSheet.create({
   actionOn: { backgroundColor: C.cyan, borderColor: C.cyan },
   actionText: { color: C.cyan, fontSize: 15, fontWeight: "600" },
   actionTextOn: { color: "#03060c", fontSize: 15, fontWeight: "700" },
-  takeKicker: { color: C.redSoft, fontSize: 11, letterSpacing: 1.8, marginTop: 18, marginBottom: 4 },
+  takeKicker: { color: C.warm, fontSize: 11, letterSpacing: 1.8, marginTop: 18, marginBottom: 4 },
 });
