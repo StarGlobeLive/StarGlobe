@@ -8,7 +8,7 @@ import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./hub-panels";
 import { LaunchDetailView, LaunchesPanel } from "./launch-panels";
 import { armReplay, getReplaySnapshot, replayClock, seekReplay, stopReplay, subscribeReplay, type ReplaySpeed } from "./replay-clock";
 
-export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/87dbfd6c-267b-4000-882d-016ff2c9cd52";
+export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/7585375e-f6ba-46ae-895f-b94c9f5a01b2";
 
 const GlobeStage = dynamic(() => import("./globe-stage"), {
   ssr: false,

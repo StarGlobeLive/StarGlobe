@@ -2,6 +2,7 @@ import { countdownParts, formatWhen, missionShortName, pad2, starglobeTake, tick
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Easing, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { C, Glass, Group, Icon, Row, T, tap } from "./ui";
+import Svg, { Defs, LinearGradient, Rect, Stop, Text as SvgText } from "react-native-svg";
 
 const MONO = Platform.OS === "ios" ? "Menlo" : "monospace";
 export const TAB_BAR_HEIGHT = 62;
@@ -22,6 +23,54 @@ export function countdownText(launch: LaunchSummary, now: number) {
   return `T${parts.past ? "+" : "-"}${pad2(parts.days)}:${pad2(parts.hours)}:${pad2(parts.minutes)}:${pad2(parts.seconds)}`;
 }
 
+const TITLE_FONT = Platform.OS === "ios" ? "Georgia-Bold" : "serif";
+const TITLE_W = 236;
+const TITLE_H = 30;
+const AnimatedLinearGradient = Animated.createAnimatedComponent(LinearGradient);
+
+/**
+ * "NEXT LAUNCH" in glossy silver/chrome: a vertical white-silver-grey gradient fill (SVG, already in Expo Go),
+ * a crisp darker offset for depth, a cool glow, and a shiny white light sweep that only shows on the letters
+ * (the sweep is a second text layer masked by the same glyphs).
+ */
+function SilverTitle({ sweepX }: { sweepX: Animated.AnimatedInterpolation<number> }) {
+  const font = { fontFamily: TITLE_FONT, fontWeight: "bold" as const, fontSize: 16, letterSpacing: 5 };
+  const text = (extra: object, fill: string) => (
+    <SvgText x={TITLE_W / 2 + 2.5} y={22} textAnchor="middle" fill={fill} {...font} {...extra}>
+      NEXT LAUNCH
+    </SvgText>
+  );
+  return (
+    <Svg width={TITLE_W} height={TITLE_H} style={styles.tkTitleSvg} pointerEvents="none">
+      <Defs>
+        <LinearGradient id="nlChrome" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#ffffff" />
+          <Stop offset="0.38" stopColor="#eef2f7" />
+          <Stop offset="0.5" stopColor="#9aa6b5" />
+          <Stop offset="0.56" stopColor="#c9d2dd" />
+          <Stop offset="0.8" stopColor="#f4f7fa" />
+          <Stop offset="1" stopColor="#a7b2c0" />
+        </LinearGradient>
+        <AnimatedLinearGradient id="nlShine" gradientUnits="userSpaceOnUse" x1={sweepX} y1={0} x2={Animated.add(sweepX, 46) as unknown as number} y2={0}>
+          <Stop offset="0" stopColor="#ffffff" stopOpacity={0} />
+          <Stop offset="0.35" stopColor="#ffffff" stopOpacity={0.55} />
+          <Stop offset="0.5" stopColor="#ffffff" stopOpacity={1} />
+          <Stop offset="0.65" stopColor="#ffffff" stopOpacity={0.55} />
+          <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
+        </AnimatedLinearGradient>
+      </Defs>
+      {/* cool glow */}
+      {text({ opacity: 0.35, stroke: "#cfe6ff", strokeWidth: 2.2 }, "#cfe6ff")}
+      {/* depth */}
+      {text({ y: 23.4 }, "#0a1018")}
+      {/* chrome face */}
+      {text({}, "url(#nlChrome)")}
+      {/* shiny sweep */}
+      {text({ skewX: -14 }, "url(#nlShine)")}
+    </Svg>
+  );
+}
+
 /** 24-style "NEXT LAUNCH" ticker: glowing segmented T- clock over a red info window. */
 export function CountdownPill({ launch, top, onPress }: { launch: LaunchSummary | null; top: number; onPress: () => void }) {
   const now = useNow();
@@ -37,7 +86,7 @@ export function CountdownPill({ launch, top, onPress }: { launch: LaunchSummary 
     loop.start();
     return () => loop.stop();
   }, [sweep]);
-  const sweepX = sweep.interpolate({ inputRange: [0, 1], outputRange: [-60, 230] });
+  const sweepX = sweep.interpolate({ inputRange: [0, 1], outputRange: [-60, 250] });
   if (!launch) return null;
   const info = tickerInfo(launch, now);
   return (
@@ -53,19 +102,7 @@ export function CountdownPill({ launch, top, onPress }: { launch: LaunchSummary 
         style={styles.tk}
         hitSlop={6}
       >
-        <View style={styles.tkTitle}>
-          <Text style={[styles.tkLabel, styles.tkLabelGhost]} numberOfLines={1}>
-            NEXT LAUNCH
-          </Text>
-          <Text style={styles.tkLabel} numberOfLines={1}>
-            NEXT LAUNCH
-          </Text>
-          <Animated.View pointerEvents="none" style={[styles.tkSweep, { transform: [{ translateX: sweepX }, { skewX: "-22deg" }] }]}>
-            <View style={styles.tkSweepSoft} />
-            <View style={styles.tkSweepCore} />
-            <View style={styles.tkSweepSoft} />
-          </Animated.View>
-        </View>
+        <SilverTitle sweepX={sweepX} />
         {info.digits ? (
           <View style={styles.tkDigitsBox}>
             <Text style={[styles.tkDigits, styles.tkGhost]} numberOfLines={1}>
@@ -288,21 +325,7 @@ export const hudStyles = StyleSheet.create({
 const styles = StyleSheet.create({
   pillWrap: { position: "absolute", left: 60, right: 80, alignItems: "center", zIndex: 50 },
   tk: { maxWidth: "100%", alignItems: "center" },
-  tkTitle: { overflow: "hidden", paddingHorizontal: 8, paddingVertical: 2 },
-  tkLabel: {
-    color: "#f6d9a0",
-    fontSize: 15,
-    letterSpacing: 5.5,
-    fontWeight: "800",
-    fontFamily: Platform.OS === "ios" ? "Georgia" : "serif",
-    textShadowColor: "rgba(255,199,138,0.75)",
-    textShadowRadius: 9,
-    textShadowOffset: { width: 0, height: 0 },
-  },
-  tkLabelGhost: { position: "absolute", left: 8, top: 3.2, color: "rgba(120,78,20,0.55)", textShadowColor: "transparent" },
-  tkSweep: { position: "absolute", top: -4, bottom: -4, left: 0, width: 26, flexDirection: "row", justifyContent: "center" },
-  tkSweepSoft: { width: 7, backgroundColor: "rgba(255,248,225,0.16)" },
-  tkSweepCore: { width: 5, backgroundColor: "rgba(255,252,238,0.42)" },
+  tkTitleSvg: { marginBottom: -2 },
   tkDigitsBox: { alignItems: "center", justifyContent: "center", marginTop: 1 },
   tkDigits: { fontSize: 25, fontFamily: MONO, fontWeight: "700", letterSpacing: 1, fontVariant: ["tabular-nums"] },
   tkGhost: { position: "absolute", color: "rgba(255,68,87,0.10)" },

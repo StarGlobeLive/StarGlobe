@@ -118,42 +118,48 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
-/* Hollywood-style gold title for the "NEXT LAUNCH" ticker, with a slow light sweep. */
+/* Hollywood-style glossy silver/chrome title for the "NEXT LAUNCH" ticker, with a slow shiny white sweep. */
 .hollywood-title {
   position: relative;
   display: inline-block;
-  overflow: hidden;
-  padding: 0.1em 0.6em 0.1em 0.6em;
+  padding: 0.1em 0.6em;
   font-family: Georgia, "Times New Roman", serif;
-  font-weight: 700;
+  font-weight: 900;
+  -webkit-text-stroke: 0.35px rgba(255, 255, 255, 0.55);
   letter-spacing: 0.42em;
   text-indent: 0.42em;
   line-height: 1.2;
-  color: #f6d9a0;
-  text-shadow:
-    0 1px 0 rgba(120, 78, 20, 0.55),
-    0 0 10px rgba(255, 199, 138, 0.7),
-    0 0 22px rgba(255, 199, 138, 0.35);
+  color: #e6ebf1;
+  background-image: linear-gradient(180deg, #ffffff 0%, #eef2f7 38%, #9aa6b5 50%, #c9d2dd 56%, #f4f7fa 80%, #a7b2c0 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 1.4px 0 #0a1018) drop-shadow(0 0 7px rgba(207, 230, 255, 0.45));
 }
 .hollywood-title::after {
-  content: "";
+  content: "NEXT LAUNCH";
   position: absolute;
-  top: -10%;
-  bottom: -10%;
-  left: 0;
-  width: 26%;
-  background: linear-gradient(90deg, transparent, rgba(255, 250, 232, 0.55) 50%, transparent);
-  transform: translateX(-120%) skewX(-22deg);
+  inset: 0;
+  padding: inherit;
+  letter-spacing: inherit;
+  text-indent: inherit;
+  background-image: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, 0.55) 46%, #ffffff 50%, rgba(255, 255, 255, 0.55) 54%, transparent 62%);
+  background-size: 260% 100%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 0;
   animation: hollywood-sweep 5s ease-in-out infinite;
   pointer-events: none;
 }
 @keyframes hollywood-sweep {
   0% {
-    transform: translateX(-120%) skewX(-22deg);
+    background-position: 130% 0;
   }
   55%,
   100% {
-    transform: translateX(460%) skewX(-22deg);
+    background-position: -30% 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
