@@ -8,7 +8,7 @@ import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./hub-panels";
 import { LaunchDetailView, LaunchesPanel } from "./launch-panels";
 import { armReplay, getReplaySnapshot, replayClock, seekReplay, stopReplay, subscribeReplay, type ReplaySpeed } from "./replay-clock";
 
-export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/420d8346-b38b-4ad6-9218-9a1ffed67ec0";
+export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/87dbfd6c-267b-4000-882d-016ff2c9cd52";
 
 const GlobeStage = dynamic(() => import("./globe-stage"), {
   ssr: false,
@@ -86,10 +86,7 @@ function CountdownPill({ launch, onOpen }: { launch: LaunchSummary | null; onOpe
   return (
     <div className="pointer-events-none absolute inset-x-0 top-2 z-30 flex justify-center px-16">
       <button type="button" onClick={onOpen} aria-label="Open the next launch" data-ui="countdown-pill" className="pointer-events-auto flex max-w-full flex-col items-center">
-        <span className="flex items-center gap-1.5 font-mono text-[10px] font-bold tracking-[0.3em] text-[#ff6b84]">
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-flare motion-reduce:animate-none" />
-          NEXT LAUNCH
-        </span>
+        <span className="hollywood-title text-[15px] sm:text-[17px]">NEXT LAUNCH</span>
         {info.digits ? (
           <span suppressHydrationWarning className="relative mt-0.5 font-mono text-[26px] font-bold leading-none tabular-nums tracking-[0.04em] sm:text-[32px]">
             <span aria-hidden className="absolute inset-0 text-flare/10">
@@ -242,14 +239,6 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [launches, clock]);
   const siteLaunches = useMemo(() => [...world, ...launches].filter((launch) => isUpcoming(launch, clock)), [world, launches, clock]);
-  const recentLaunches = useMemo(
-    () =>
-      world
-        .filter((launch) => Date.parse(launch.net) < clock - 3600000 && launch.status.abbrev === "Success")
-        .sort((a, b) => Date.parse(b.net) - Date.parse(a.net))
-        .slice(0, 5),
-    [world, clock],
-  );
   const globeLaunches = useMemo(() => {
     const pool = upcoming.length ? upcoming : launches.slice(0, 6);
     const next = pool.slice(0, 5);
@@ -297,7 +286,7 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
   return (
     <main className="fixed inset-0 overflow-hidden bg-ink" data-ui="app-home">
       <h1 className="sr-only">StarGlobe, live SpaceX launch globe</h1>
-      <GlobeStage sites={siteLaunches} recent={recentLaunches} launches={globeLaunches} selectedId={activeId} focusId={selectedId} reduce={reduce} replayLaunch={preview} onTap={() => (preview ? stopPath() : tab ? setTab(null) : undefined)} />
+      <GlobeStage sites={siteLaunches} launches={globeLaunches} selectedId={activeId} focusId={selectedId} reduce={reduce} replayLaunch={preview} onTap={() => (preview ? stopPath() : tab ? setTab(null) : undefined)} />
       <Link href="/" className="absolute left-3 top-3 z-30 font-mono text-[10px] tracking-[0.32em] text-cyan/80 md:left-5">
         STARGLOBE
       </Link>

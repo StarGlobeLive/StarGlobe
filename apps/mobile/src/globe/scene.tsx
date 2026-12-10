@@ -658,9 +658,12 @@ function Rig({
       // Idle: glide back to the base view and keep turning. The globe is geo-fixed and the sun is real, so
       // the camera orbits westward (yaw decreasing): continents travel left to right, as Earth turns eastward.
       state.hold = false;
-      const back = 1 - Math.pow(0.18, delta);
-      state.dist += (base - state.dist) * back;
-      state.pitch += (BASE_PITCH - state.pitch) * back;
+      // Keep the user's zoom for 20 s after the last touch (rotation already resumes after 2 s), then ease back.
+      if (now - state.lastTouch > 20000) {
+        const back = 1 - Math.pow(0.18, delta);
+        state.dist += (base - state.dist) * back;
+        state.pitch += (BASE_PITCH - state.pitch) * back;
+      }
       if (!reduce) state.yaw -= delta * 0.12;
     }
     state.dist = Math.max(1.9, Math.min(intro.current.active ? base * 2.1 : base * 1.12, state.dist));
@@ -833,45 +836,6 @@ function LiveSites({ sites, spin }: { sites: LaunchSummary[]; spin: MutableRefOb
   );
 }
 
-/** Faint arcs for the most recent flown launches (approximate ascent corridors). */
-function RecentArcs({ recent }: { recent: LaunchSummary[] }) {
-  const lines = useMemo(
-    () =>
-      recent.slice(0, 5).map((launch) => {
-        const points = decimateTrack(corridorOf(approximateTrajectory(launch).points));
-        const positions = new Float32Array(points.length * 3);
-        points.forEach((point, index) => {
-          const v = latLonToVec(point.lat, point.lon, 1 + (point.altKm / 6371) * ALT);
-          positions[index * 3] = v.x;
-          positions[index * 3 + 1] = v.y;
-          positions[index * 3 + 2] = v.z;
-        });
-        const geometry = new THREE.BufferGeometry();
-        geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-        const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: "#8fe3ff", transparent: true, opacity: 0.2, depthWrite: false, toneMapped: false }));
-        line.frustumCulled = false;
-        return line;
-      }),
-    [recent],
-  );
-  useEffect(
-    () => () => {
-      for (const line of lines) {
-        line.geometry.dispose();
-        (line.material as THREE.Material).dispose();
-      }
-    },
-    [lines],
-  );
-  return (
-    <group>
-      {lines.map((line) => (
-        <primitive key={line.uuid} object={line} />
-      ))}
-    </group>
-  );
-}
-
 export function GlobeScene({
   launches,
   selectedId,
@@ -880,7 +844,6 @@ export function GlobeScene({
   reduce,
   replayLaunch = null,
   sites = [],
-  recent = [],
 }: {
   launches: LaunchSummary[];
   selectedId: string | null;
@@ -890,8 +853,6 @@ export function GlobeScene({
   replayLaunch?: LaunchSummary | null;
   /** Launches whose pads get pulsing live markers. */
   sites?: LaunchSummary[];
-  /** Recently flown launches drawn as faint arcs. */
-  recent?: LaunchSummary[];
 }) {
   const tracks = useMemo(() => {
     const upcoming = launches
@@ -922,7 +883,6 @@ export function GlobeScene({
       <Atmosphere />
       <Markers launches={launches} spin={spin} />
       <LiveSites sites={sites} spin={spin} />
-      <RecentArcs recent={recent} />
       <Orbits />
       {tracks.map((track) => (
         <Trail key={track.id} points={track.points} color={track.color} animate={!reduce && track.id === (selectedId ?? tracks[0]?.id)} />

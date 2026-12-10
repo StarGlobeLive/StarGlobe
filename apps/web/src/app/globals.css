@@ -117,3 +117,48 @@ a {
 .num {
   font-variant-numeric: tabular-nums;
 }
+
+/* Hollywood-style gold title for the "NEXT LAUNCH" ticker, with a slow light sweep. */
+.hollywood-title {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+  padding: 0.1em 0.6em 0.1em 0.6em;
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 700;
+  letter-spacing: 0.42em;
+  text-indent: 0.42em;
+  line-height: 1.2;
+  color: #f6d9a0;
+  text-shadow:
+    0 1px 0 rgba(120, 78, 20, 0.55),
+    0 0 10px rgba(255, 199, 138, 0.7),
+    0 0 22px rgba(255, 199, 138, 0.35);
+}
+.hollywood-title::after {
+  content: "";
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
+  left: 0;
+  width: 26%;
+  background: linear-gradient(90deg, transparent, rgba(255, 250, 232, 0.55) 50%, transparent);
+  transform: translateX(-120%) skewX(-22deg);
+  animation: hollywood-sweep 5s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes hollywood-sweep {
+  0% {
+    transform: translateX(-120%) skewX(-22deg);
+  }
+  55%,
+  100% {
+    transform: translateX(460%) skewX(-22deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hollywood-title::after {
+    animation: none;
+    opacity: 0;
+  }
+}

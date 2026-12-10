@@ -29,6 +29,11 @@ export function tickerInfo(launch: LaunchSummary, now: number): TickerInfo {
   else if (parts.coarse) when = coarseLabel(launch);
   else digits = `T${parts.past ? "+" : "-"}${pad2(parts.days)}:${pad2(parts.hours)}:${pad2(parts.minutes)}:${pad2(parts.seconds)}`;
   const mission = launch.name.includes("|") ? launch.name.split("|").slice(1).join(" · ").trim() : launch.missionName || launch.name;
-  const payload = [launch.missionType, launch.orbitAbbrev ?? launch.orbit, launch.customers[0]].filter(Boolean).join(" · ");
+  const real = (value: string | null | undefined) => {
+    const text = (value ?? "").trim();
+    return text && !/^(n\/?a|unknown|tbd|tba|—|–|-|none)$/i.test(text) ? text : null;
+  };
+  const parts3 = [real(launch.missionType), real(launch.orbitAbbrev) ?? real(launch.orbit), real(launch.customers[0])];
+  const payload = [...new Set(parts3.filter((value): value is string => value !== null))].join(" · ");
   return { digits, when, operator: launch.provider, rocket: launch.vehicle.name, mission, payload };
 }

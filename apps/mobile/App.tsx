@@ -44,7 +44,6 @@ type GlobeSlotProps = {
   onTap: () => void;
   zoomTop: number;
   sites: LaunchSummary[];
-  recent: LaunchSummary[];
 };
 
 function GlobeSlot(props: GlobeSlotProps) {
@@ -128,19 +127,12 @@ export default function App() {
     }
     return next.slice(0, 6);
   }, [nextLaunch, safeLaunches, selectedId, upcoming, world, preview]);
-  // Pads with an upcoming launch (pulsing markers) and the last few flown launches (faint arcs), from the world feed.
+  // Pads with an upcoming launch (pulsing markers), from the world feed.
   const siteLaunches = useMemo(() => {
     const now = Date.now();
     return [...world, ...safeLaunches].filter((launch) => isUpcoming(launch, now));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [world, safeLaunches, minute]);
-  const recentLaunches = useMemo(() => {
-    const now = Date.now();
-    return world
-      .filter((launch) => Date.parse(launch.net) < now - 3600000 && launch.status.abbrev === "Success")
-      .sort((a, b) => Date.parse(b.net) - Date.parse(a.net))
-      .slice(0, 5);
-  }, [world]);
   const activeId = selectedId ?? nextLaunch?.id ?? globeLaunches[0]?.id ?? null;
 
   const tabBottom = Math.max(insets.bottom, 10);
@@ -175,7 +167,6 @@ export default function App() {
           }}
           zoomTop={insets.top + 56}
           sites={siteLaunches}
-          recent={recentLaunches}
         />
       </View>
       <Text pointerEvents="none" style={[styles.legal, { bottom: tabBottom + TAB_BAR_HEIGHT + 4 }]}>

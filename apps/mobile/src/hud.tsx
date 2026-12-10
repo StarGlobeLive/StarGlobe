@@ -25,17 +25,19 @@ export function countdownText(launch: LaunchSummary, now: number) {
 /** 24-style "NEXT LAUNCH" ticker: glowing segmented T- clock over a red info window. */
 export function CountdownPill({ launch, top, onPress }: { launch: LaunchSummary | null; top: number; onPress: () => void }) {
   const now = useNow();
-  const pulse = useRef(new Animated.Value(1)).current;
+  // Slow Hollywood light sweep across the gold "NEXT LAUNCH" title.
+  const sweep = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 0.25, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 1, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(sweep, { toValue: 1, duration: 2600, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.delay(2400),
       ]),
     );
     loop.start();
     return () => loop.stop();
-  }, [pulse]);
+  }, [sweep]);
+  const sweepX = sweep.interpolate({ inputRange: [0, 1], outputRange: [-60, 230] });
   if (!launch) return null;
   const info = tickerInfo(launch, now);
   return (
@@ -51,9 +53,18 @@ export function CountdownPill({ launch, top, onPress }: { launch: LaunchSummary 
         style={styles.tk}
         hitSlop={6}
       >
-        <View style={styles.tkLabelRow}>
-          <Animated.View style={[styles.pillDot, { opacity: pulse }]} />
-          <Text style={styles.tkLabel}>NEXT LAUNCH</Text>
+        <View style={styles.tkTitle}>
+          <Text style={[styles.tkLabel, styles.tkLabelGhost]} numberOfLines={1}>
+            NEXT LAUNCH
+          </Text>
+          <Text style={styles.tkLabel} numberOfLines={1}>
+            NEXT LAUNCH
+          </Text>
+          <Animated.View pointerEvents="none" style={[styles.tkSweep, { transform: [{ translateX: sweepX }, { skewX: "-22deg" }] }]}>
+            <View style={styles.tkSweepSoft} />
+            <View style={styles.tkSweepCore} />
+            <View style={styles.tkSweepSoft} />
+          </Animated.View>
         </View>
         {info.digits ? (
           <View style={styles.tkDigitsBox}>
@@ -277,9 +288,21 @@ export const hudStyles = StyleSheet.create({
 const styles = StyleSheet.create({
   pillWrap: { position: "absolute", left: 60, right: 80, alignItems: "center", zIndex: 50 },
   tk: { maxWidth: "100%", alignItems: "center" },
-  tkLabelRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  pillDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#ff4457" },
-  tkLabel: { color: "#ff6b84", fontSize: 10, letterSpacing: 3.2, fontWeight: "700" },
+  tkTitle: { overflow: "hidden", paddingHorizontal: 8, paddingVertical: 2 },
+  tkLabel: {
+    color: "#f6d9a0",
+    fontSize: 15,
+    letterSpacing: 5.5,
+    fontWeight: "800",
+    fontFamily: Platform.OS === "ios" ? "Georgia" : "serif",
+    textShadowColor: "rgba(255,199,138,0.75)",
+    textShadowRadius: 9,
+    textShadowOffset: { width: 0, height: 0 },
+  },
+  tkLabelGhost: { position: "absolute", left: 8, top: 3.2, color: "rgba(120,78,20,0.55)", textShadowColor: "transparent" },
+  tkSweep: { position: "absolute", top: -4, bottom: -4, left: 0, width: 26, flexDirection: "row", justifyContent: "center" },
+  tkSweepSoft: { width: 7, backgroundColor: "rgba(255,248,225,0.16)" },
+  tkSweepCore: { width: 5, backgroundColor: "rgba(255,252,238,0.42)" },
   tkDigitsBox: { alignItems: "center", justifyContent: "center", marginTop: 1 },
   tkDigits: { fontSize: 25, fontFamily: MONO, fontWeight: "700", letterSpacing: 1, fontVariant: ["tabular-nums"] },
   tkGhost: { position: "absolute", color: "rgba(255,68,87,0.10)" },

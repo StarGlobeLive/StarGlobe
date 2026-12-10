@@ -30,7 +30,6 @@ export function GlobeView({
   onTap,
   zoomTop,
   sites,
-  recent,
 }: {
   launches: LaunchSummary[];
   selectedId: string | null;
@@ -44,7 +43,6 @@ export function GlobeView({
   onTap?: () => void;
   zoomTop: number;
   sites?: LaunchSummary[];
-  recent?: LaunchSummary[];
 }) {
   const tapRef = useRef(onTap);
   tapRef.current = onTap;
@@ -167,7 +165,7 @@ export function GlobeView({
             gl.setClearColor("#03060c");
           }}
         >
-          <GlobeScene launches={tracked} selectedId={selectedId} focusId={focusId} spin={spin} reduce={reduce} replayLaunch={watching && !reduce ? selected : null} sites={sites} recent={recent} />
+          <GlobeScene launches={tracked} selectedId={selectedId} focusId={focusId} spin={spin} reduce={reduce} replayLaunch={watching && !reduce ? selected : null} sites={sites} />
         </Canvas>
         <View style={StyleSheet.absoluteFill} {...responder.panHandlers} />
         <View style={[styles.zoom, { top: zoomTop }]} pointerEvents="box-none">
