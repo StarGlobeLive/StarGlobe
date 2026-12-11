@@ -147,6 +147,24 @@ export const earthFragment = /* glsl */ `
     color = mix(color, vec3(0.5, 0.86, 1.0), smoothstep(lo, hi, geo.r) * 0.55 * vis);
     color = mix(color, line, smoothstep(lo, hi, geo.g) * 0.85 * vis);
     color = mix(color, vec3(0.42, 0.78, 1.0), smoothstep(lo, hi, geo.b) * 0.75 * vis);
+    // Graticule every 10 degrees: latitude parallels and longitude meridians, ~1 px wide via screen-space fwidth.
+    float latDeg = (vUv.y - 0.5) * 180.0;
+    float lonDeg = (vUv.x - 0.5) * 360.0;
+    float latStep = latDeg / 10.0;
+    float dLat = max(fwidth(latStep), 1e-5);
+    float latDist = abs(fract(latStep + 0.5) - 0.5) / dLat;  // distance to nearest parallel, in pixels
+    float par = (1.0 - smoothstep(0.4, 1.1, latDist)) * (1.0 - smoothstep(0.3, 0.9, dLat));
+    float lonStep = lonDeg / 10.0;
+    // Derivatives wrap at the +/-180 seam; clamp them so no artifact line appears there.
+    float dLon = min(max(fwidth(lonStep), 1e-5), 1.0);
+    float lonDist = abs(fract(lonStep + 0.5) - 0.5) / dLon;
+    float polar = 1.0 - smoothstep(72.0, 84.0, abs(latDeg));  // meridians fade out near the poles (and the aurora)
+    float mer = (1.0 - smoothstep(0.4, 1.1, lonDist)) * (1.0 - smoothstep(0.3, 0.9, dLon)) * polar;
+    float gridA = max(par, mer) * 0.2;
+    // Equator and Prime Meridian slightly clearer.
+    float eq = (1.0 - smoothstep(0.5, 1.5, abs(latDeg) / max(fwidth(latDeg), 1e-5))) * 0.16;
+    float pm = (1.0 - smoothstep(0.5, 1.5, abs(lonDeg) / min(max(fwidth(lonDeg), 1e-5), 10.0))) * polar * 0.14;
+    color = mix(color, vec3(0.62, 0.92, 1.0), clamp(gridA + eq + pm, 0.0, 0.4));
     gl_FragColor = vec4(color, 1.0);
   }
 `;
