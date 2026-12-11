@@ -20,7 +20,7 @@ export const earthVertex = /* glsl */ `
 export const earthFragment = /* glsl */ `
   precision highp float;
   uniform sampler2D uEarth;
-  uniform sampler2D uTopo;
+  uniform sampler2D uRelief;
   uniform sampler2D uGeo;
   uniform sampler2D uLights;
   uniform sampler2D uClouds;
@@ -28,108 +28,147 @@ export const earthFragment = /* glsl */ `
   uniform float uHasMap;
   uniform float uTime;
   uniform float uLine;
+  uniform float uCloudAmt;
   varying vec2 vUv;
   varying vec3 vNormalW;
   varying vec3 vPosW;
   varying vec3 vTangentW;
   varying vec3 vBitangentW;
 
-  float hash(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  const float PI = 3.14159265;
+
+  vec3 aces(vec3 x) {
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+  }
+
+  float ggx(float ndh, float rough) {
+    float a = rough * rough;
+    float a2 = a * a;
+    float d = ndh * ndh * (a2 - 1.0) + 1.0;
+    return a2 / (PI * d * d);
   }
 
   void main() {
-    vec3 normal = normalize(vNormalW);
-    vec3 viewDir = normalize(cameraPosition - vPosW);
-    float ndv = max(dot(normal, viewDir), 0.0);
-    float fresnel = pow(1.0 - ndv, 2.6);
-    vec3 marble = texture2D(uEarth, vUv).rgb;
-    float topo = texture2D(uTopo, vUv).r;
-    vec2 texel = vec2(1.0 / 1024.0, 1.0 / 512.0);
-    float topoR = texture2D(uTopo, vUv + vec2(texel.x, 0.0)).r;
-    float topoU = texture2D(uTopo, vUv + vec2(0.0, texel.y)).r;
-    vec3 bumped = normalize(normal + vTangentW * (topoR - topo) * 1.8 + vBitangentW * (topoU - topo) * 1.8);
+    vec3 N = normalize(vNormalW);
+    vec3 V = normalize(cameraPosition - vPosW);
+    vec3 L = normalize(uSun);
+    float ndv = max(dot(N, V), 0.0);
+    float ndl = dot(N, L);
 
-    // Real sun: uSun is the subsolar point in the geo-fixed frame.
-    vec3 lightDir = normalize(uSun);
-    float sunN = dot(normal, lightDir);
-    float diffuse = max(dot(bumped, lightDir), 0.0);
-    float dayAmt = smoothstep(-0.06, 0.22, sunN);
-    float land = mix(smoothstep(0.28, 0.52, topo), smoothstep(0.02, 0.16, marble.g - marble.b * 0.45), uHasMap);
+    // Relief map: R/G = tangent-space terrain normal (east, north) from GEBCO topography, B = water mask.
+    vec4 rel = texture2D(uRelief, vUv);
+    float water = rel.b * uHasMap;
+    vec2 nt = (rel.rg * 2.0 - 1.0) * uHasMap * (1.0 - water);
+    vec3 Nb = normalize(vTangentW * nt.x + vBitangentW * nt.y + N * sqrt(max(1.0 - dot(nt, nt), 0.04)));
 
+    // Albedo (sRGB texture decoded to linear): NASA Blue Marble NG land + bathymetry-shaded ocean.
+    vec3 albedo = mix(vec3(0.01, 0.04, 0.1), texture2D(uEarth, vUv).rgb, uHasMap);
+    float lum = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+    albedo = max(mix(vec3(lum), albedo, 1.12), 0.0);
+    albedo = mix(albedo, albedo * vec3(0.82, 1.0, 1.2), water * 0.6);
+
+    // Clouds (shared UV drift with the cloud shell) and their shadows, offset toward the sun.
+    float band = 1.0 - abs(vUv.y - 0.5) * 2.0;
+    vec2 cuv = vec2(vUv.x + uTime * (0.0006 + 0.00012 * band), vUv.y);
+    vec2 sunT = vec2(dot(L, vTangentW), dot(L, vBitangentW));
+    float cloudHere = texture2D(uClouds, cuv).r * uCloudAmt;
+    float shadow = texture2D(uClouds, cuv + sunT / max(ndl, 0.25) * vec2(0.0013, 0.0026)).r * uCloudAmt;
+    float shade = 1.0 - smoothstep(0.1, 0.9, shadow) * 0.5;
+
+    // Sun: reddened near the terminator, soft penumbra across it.
+    float dayMask = smoothstep(-0.12, 0.16, ndl);
+    vec3 sunCol = mix(vec3(1.0, 0.46, 0.2), vec3(1.0, 0.97, 0.93), smoothstep(-0.02, 0.32, ndl)) * 2.6;
+    float lit = max(dot(Nb, L), 0.0) * smoothstep(-0.04, 0.12, ndl);
+    vec3 color = albedo * sunCol * lit * shade;
+
+    // Ocean: GGX sun glint (sharp core + wider rough sheen) with Schlick Fresnel, and a Fresnel sky reflection.
+    vec3 H = normalize(L + V);
+    float ndh = max(dot(N, H), 0.0);
+    float F = 0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
+    float spec = (ggx(ndh, 0.2) * 0.75 + ggx(ndh, 0.45) * 0.25) * F / (4.0 * max(ndv, 0.1)) * max(ndl, 0.0);
+    color += sunCol * spec * water * (1.0 - cloudHere * 0.85) * shade;
+    float Fv = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
+    color += vec3(0.12, 0.3, 0.7) * Fv * water * dayMask * 0.6;
+
+    // Night: faint earthshine/moonlight so continents stay legible, plus NASA Black Marble city lights
+    // (land only, softly dimmed under clouds).
+    color += (albedo * vec3(0.13, 0.17, 0.3) + vec3(0.004, 0.009, 0.022)) * (1.0 - dayMask);
+    float lights = texture2D(uLights, vUv).r * uHasMap;
+    float nightAmt = 1.0 - smoothstep(-0.16, 0.06, ndl);
+    vec3 cityCol = mix(vec3(1.0, 0.55, 0.22), vec3(1.0, 0.86, 0.62), lights);
+    color += cityCol * pow(lights, 1.4) * 1.5 * nightAmt * (1.0 - cloudHere * 0.7);
+
+    // Atmosphere seen from above: Rayleigh haze thickens toward the limb on the day side; warm/violet twilight;
+    // a faint dark-blue scatter on the night limb.
+    float path = pow(1.0 - ndv, 2.2);
+    float hazeLit = smoothstep(-0.25, 0.35, ndl);
+    color = mix(color, vec3(0.12, 0.32, 0.9) * 1.4 * hazeLit, clamp(path * 0.55 * hazeLit + 0.04 * hazeLit, 0.0, 1.0));
+    float tw = exp(-pow(ndl / 0.1, 2.0));
+    float tw2 = exp(-pow((ndl + 0.1) / 0.08, 2.0));
+    color += vec3(1.0, 0.42, 0.14) * tw * 0.07 + vec3(0.2, 0.08, 0.4) * tw2 * 0.03 + vec3(0.01, 0.025, 0.08) * path * (1.0 - hazeLit);
+
+    // Filmic tone map, then encode to display sRGB.
+    color = pow(aces(color * 1.05), vec3(1.0 / 2.2));
+
+    // Holographic overlays (coastlines, borders, rivers) drawn crisply on top in display space.
     vec3 geo = texture2D(uGeo, vUv).rgb;
-    vec2 px = vec2(1.0 / 4096.0, 1.0 / 2048.0);
-    float shelf = 0.0;
-    shelf += texture2D(uGeo, vUv + px * vec2(9.0, 0.0)).g;
-    shelf += texture2D(uGeo, vUv + px * vec2(-9.0, 0.0)).g;
-    shelf += texture2D(uGeo, vUv + px * vec2(0.0, 9.0)).g;
-    shelf += texture2D(uGeo, vUv + px * vec2(0.0, -9.0)).g;
-    shelf += texture2D(uGeo, vUv + px * vec2(18.0, 12.0)).g;
-    shelf += texture2D(uGeo, vUv + px * vec2(-18.0, -12.0)).g;
-    shelf = clamp(shelf * 0.8, 0.0, 1.0);
-
-    float lat = abs(vUv.y - 0.5) * 2.0;
-    vec3 deep = mix(vec3(0.004, 0.022, 0.056), vec3(0.006, 0.03, 0.07), lat);
-    vec3 shallow = vec3(0.02, 0.2, 0.3);
-    vec3 oceanBase = mix(deep, shallow, shelf * 0.85);
-    vec3 lowland = vec3(0.025, 0.17, 0.19);
-    vec3 highland = vec3(0.2, 0.42, 0.4);
-    vec3 landBase = mix(lowland, highland, smoothstep(0.25, 0.85, topo)) + marble * uHasMap * 0.1;
-    // Daylight: natural Blue Marble land (vegetation greens, desert tans) and saturated ocean blues.
-    float lum = dot(marble, vec3(0.299, 0.587, 0.114));
-    vec3 natural = max(mix(vec3(lum), marble, 1.3), 0.0) * 1.3;
-    vec3 landDay = mix(landBase, natural + vec3(0.0, 0.015, 0.0), uHasMap * 0.88);
-    vec3 oceanBlue = mix(vec3(0.012, 0.085, 0.25), vec3(0.03, 0.34, 0.58), shelf * 0.8);
-    vec3 oceanDay = mix(oceanBase, mix(oceanBlue, natural * 1.1, 0.25), uHasMap);
-    vec3 litColor = mix(oceanDay * (0.32 + 1.0 * diffuse), landDay * (0.24 + 1.1 * diffuse), land);
-    // Night: a moonlit deep blue (not black) so land and coasts stay readable.
-    vec3 nightColor = mix(vec3(0.014, 0.034, 0.075), landDay * 0.09 + vec3(0.02, 0.036, 0.055), land);
-    vec3 color = mix(nightColor, litColor, dayAmt);
-
-    // Drifting clouds: lit by the sun, nearly invisible at night.
-    float cl = texture2D(uClouds, vec2(vUv.x + uTime * 0.0006, vUv.y)).r;
-    vec3 cloudLit = vec3(0.9, 0.96, 1.0) * (0.22 + 0.78 * max(sunN, 0.0));
-    vec3 cloudCol = mix(vec3(0.012, 0.02, 0.04), cloudLit, dayAmt);
-    color = mix(color, cloudCol, cl * 0.5);
-
-    // Sun glint on the ocean, only on the day side.
-    vec3 halfDir = normalize(lightDir + viewDir);
-    float hn = max(dot(normal, halfDir), 0.0);
-    float spec = pow(hn, 90.0);
-    float sheen = pow(hn, 10.0);
-    color += vec3(1.0, 0.94, 0.8) * (spec * 0.95 + sheen * 0.09) * (1.0 - land) * (1.0 - cl * 0.85) * dayAmt;
-
-    // Soft terminator twilight band.
-    // Sharper, warmer sunrise/sunset band with a thin bright edge at the line itself.
-    float tw = exp(-pow(sunN / 0.085, 2.0));
-    float tw2 = exp(-pow((sunN + 0.09) / 0.07, 2.0));
-    float edge = exp(-pow((sunN - 0.015) / 0.022, 2.0));
-    color += vec3(1.0, 0.5, 0.2) * tw * 0.24 + vec3(0.22, 0.1, 0.42) * tw2 * 0.12 + vec3(1.0, 0.8, 0.52) * edge * 0.07;
-
-    // City lights from Natural Earth populated places, night side only.
-    float lights = texture2D(uLights, vUv).r;
-    float nightAmt = smoothstep(0.1, -0.2, sunN) * (1.0 - cl * 0.55);
-    // Softer, warmer city lights without blowing out.
-    vec3 lightCol = mix(vec3(1.0, 0.6, 0.28), vec3(1.0, 0.8, 0.52), lights);
-    color += lightCol * pow(lights, 1.55) * 0.62 * nightAmt;
-
     vec3 line = vec3(0.66, 0.94, 1.0);
     float lo = mix(0.04, 0.32, uLine);
     float hi = mix(0.4, 0.8, uLine);
-    float vis = 0.62 + 0.1 * dayAmt;
-    color = mix(color, vec3(0.5, 0.86, 1.0), smoothstep(lo, hi, geo.r) * 0.62 * vis);
-    color = mix(color, line, smoothstep(lo, hi, geo.g) * 0.92 * vis);
-    color = mix(color, vec3(0.42, 0.78, 1.0), smoothstep(lo, hi, geo.b) * 0.85 * vis);
-
-    float gridX = abs(fract(vUv.x * 24.0) - 0.5);
-    float gridY = abs(fract(vUv.y * 12.0) - 0.5);
-    float grid = 1.0 - smoothstep(0.0, 0.03, min(gridX, gridY));
-    color += line * grid * 0.04;
-
-    float rim = pow(1.0 - ndv, 3.4);
-    float limbDay = 0.25 + 0.75 * smoothstep(-0.35, 0.45, sunN);
-    color += (vec3(0.3, 0.8, 1.0) * fresnel * 0.5 + vec3(0.5, 0.92, 1.0) * rim * 0.6) * limbDay;
+    float vis = 0.5 + 0.12 * dayMask;
+    color = mix(color, vec3(0.5, 0.86, 1.0), smoothstep(lo, hi, geo.r) * 0.55 * vis);
+    color = mix(color, line, smoothstep(lo, hi, geo.g) * 0.85 * vis);
+    color = mix(color, vec3(0.42, 0.78, 1.0), smoothstep(lo, hi, geo.b) * 0.75 * vis);
     gl_FragColor = vec4(color, 1.0);
+  }
+`;
+
+/** Elevated cloud shell: NASA Blue Marble clouds, lit by the real sun, warm at the terminator, toggleable. */
+export const cloudVertex = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vNormalW;
+  varying vec3 vPosW;
+  void main() {
+    vUv = uv;
+    vec4 world = modelMatrix * vec4(position, 1.0);
+    vPosW = world.xyz;
+    vNormalW = normalize(mat3(modelMatrix) * normal);
+    gl_Position = projectionMatrix * viewMatrix * world;
+  }
+`;
+
+export const cloudFragment = /* glsl */ `
+  precision highp float;
+  uniform sampler2D uClouds;
+  uniform vec3 uSun;
+  uniform float uTime;
+  uniform float uAmt;
+  varying vec2 vUv;
+  varying vec3 vNormalW;
+  varying vec3 vPosW;
+
+  vec3 aces(vec3 x) {
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+  }
+
+  void main() {
+    float band = 1.0 - abs(vUv.y - 0.5) * 2.0;
+    vec2 cuv = vec2(vUv.x + uTime * (0.0006 + 0.00012 * band), vUv.y);
+    float c = texture2D(uClouds, cuv).r;
+    float cov = smoothstep(0.06, 0.85, c);
+    vec3 N = normalize(vNormalW);
+    vec3 V = normalize(cameraPosition - vPosW);
+    vec3 L = normalize(uSun);
+    float ndl = dot(N, L);
+    float ndv = max(dot(N, V), 0.0);
+    float lit = smoothstep(-0.12, 0.3, ndl);
+    vec3 sunCol = mix(vec3(1.0, 0.5, 0.25), vec3(1.0), smoothstep(0.0, 0.35, ndl));
+    vec3 col = sunCol * (0.08 + 0.92 * max(ndl, 0.0)) * (0.85 + 0.25 * c);
+    col += vec3(1.0, 0.95, 0.85) * pow(1.0 - ndv, 4.0) * 0.25 * lit;
+    col = mix(vec3(0.012, 0.018, 0.032), col, lit);
+    col = pow(aces(col), vec3(1.0 / 2.2));
+    float a = cov * (0.35 + 0.6 * c) * smoothstep(0.0, 0.12, ndv) * mix(0.55, 1.0, lit);
+    gl_FragColor = vec4(col, min(a, 0.85) * uAmt);
   }
 `;
 
@@ -173,18 +212,27 @@ export const atmosFragment = /* glsl */ `
   varying vec3 vNormalW;
   varying vec3 vPosW;
   void main() {
-    vec3 normal = normalize(vNormalW);
-    vec3 viewDir = normalize(cameraPosition - vPosW);
-    float ndv = max(dot(normal, viewDir), 0.0);
-    // Peak just outside Earth's limb (shell ndv ~0.3) and fade softly to zero at the shell's own edge.
+    vec3 N = normalize(vNormalW);
+    vec3 V = normalize(cameraPosition - vPosW);
+    vec3 L = normalize(uSun);
+    float ndv = max(dot(N, V), 0.0);
+    // Peak just outside Earth's limb and fade softly to zero at the shell's own edge.
     float f = pow(1.0 - ndv, uPow) * smoothstep(0.0, 0.3, ndv);
-    float s = dot(normal, normalize(uSun));
-    float day = smoothstep(-0.35, 0.45, s);
-    float tw = exp(-pow(s / 0.2, 2.0));
-    vec3 blue = mix(vec3(0.1, 0.42, 1.0), vec3(0.55, 0.93, 1.0), f) * uTint;
-    vec3 glow = mix(blue, vec3(1.0, 0.55, 0.24), tw * 0.65);
-    float a = f * (0.14 + 1.05 * day) + f * tw * 0.3;
-    gl_FragColor = vec4(glow, a * 1.1 * uGain);
+    float s = dot(N, L);
+    float day = smoothstep(-0.3, 0.35, s);
+    float tw = exp(-pow((s - 0.02) / 0.17, 2.0));
+    // Rayleigh: deep blue at the base of the limb, paler higher up, bright only where sunlit.
+    vec3 col = mix(vec3(0.16, 0.42, 1.0), vec3(0.55, 0.82, 1.0), f) * uTint * (0.08 + day);
+    // Mie forward scattering: a warm-white brightening when looking toward the sun through the limb.
+    float cosT = dot(-V, L);
+    float g = 0.76;
+    float mie = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * cosT, 1.5) * 0.02 * smoothstep(-0.2, 0.2, s);
+    col += vec3(1.0, 0.9, 0.75) * mie;
+    // Sunset ring along the terminator and a faint blue scatter on the night limb.
+    col = mix(col, vec3(1.0, 0.5, 0.2), tw * 0.55 * (1.0 - day * 0.5));
+    col += vec3(0.02, 0.05, 0.16) * (1.0 - day) * 0.6;
+    float a = f * (0.12 + day) + f * tw * 0.35 + f * mie * 0.3;
+    gl_FragColor = vec4(col, clamp(a, 0.0, 1.0) * uGain);
   }
 `;
 

@@ -18,13 +18,13 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import * as THREE from "three";
 import { decimateTrack, latLonToVec, lerpAngle, viewAngles } from "./math";
-import { atmosFragment, atmosVertex, billVertex, earthFragment, earthVertex, moonFragment, skyFragment, skyVertex, ghostFragment, sunGlowFragment, trailFragment, trailVertex } from "./shaders";
+import { atmosFragment, atmosVertex, billVertex, cloudFragment, cloudVertex, earthFragment, earthVertex, moonFragment, skyFragment, skyVertex, ghostFragment, sunGlowFragment, trailFragment, trailVertex } from "./shaders";
 
 const ALT = 4.6;
 const earthAsset = "/textures/earth.jpg";
-const topoAsset = "/textures/topology.png";
+const reliefAsset = "/textures/relief.jpg";
 const geoAsset = "/textures/geo.png";
-const lightsAsset = "/textures/lights.png";
+const lightsAsset = "/textures/lights.jpg";
 const cloudsAsset = "/textures/clouds.jpg";
 const milkyAsset = "/textures/milkyway.jpg";
 
@@ -69,7 +69,7 @@ function blankTexture() {
   return texture;
 }
 
-function loadTexture(source: string, color: boolean) {
+function loadTexture(source: string, color: boolean, anisotropy = 4) {
   const loader = new THREE.TextureLoader();
   return new Promise<THREE.Texture>((resolve, reject) => {
     loader.load(
@@ -78,7 +78,7 @@ function loadTexture(source: string, color: boolean) {
         texture.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         texture.wrapS = THREE.ClampToEdgeWrapping;
         texture.wrapT = THREE.ClampToEdgeWrapping;
-        texture.anisotropy = 4;
+        texture.anisotropy = anisotropy;
         texture.needsUpdate = true;
         resolve(texture);
       },
@@ -88,13 +88,24 @@ function loadTexture(source: string, color: boolean) {
   });
 }
 
+/** Cloud layer visibility (eased in the frame loop); toggled from the HUD, on by default. */
+const cloudUniform = { value: 1 };
+let cloudTarget = 1;
+export function setCloudLayer(on: boolean) {
+  cloudTarget = on ? 1 : 0;
+}
+export function cloudLayerOn() {
+  return cloudTarget > 0.5;
+}
+
+/** Photoreal Earth: NASA day/night/relief maps on a smooth sphere, plus an elevated cloud shell sharing the cloud map. */
 function Earth() {
-  const material = useMemo(() => {
+  const [material, cloudMaterial] = useMemo(() => {
     const blank = blankTexture();
-    return new THREE.ShaderMaterial({
+    const earth = new THREE.ShaderMaterial({
       uniforms: {
         uEarth: { value: blank },
-        uTopo: { value: blank },
+        uRelief: { value: blank },
         uGeo: { value: blank },
         uLights: { value: blank },
         uClouds: { value: blank },
@@ -102,25 +113,36 @@ function Earth() {
         uHasMap: { value: 0 },
         uTime: { value: 0 },
         uLine: lineUniform,
+        uCloudAmt: cloudUniform,
       },
       vertexShader: earthVertex,
       fragmentShader: earthFragment,
       toneMapped: false,
     });
+    const clouds = new THREE.ShaderMaterial({
+      uniforms: { uClouds: { value: blank }, uSun: sunUniform, uTime: { value: 0 }, uAmt: { value: 0 } },
+      vertexShader: cloudVertex,
+      fragmentShader: cloudFragment,
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    return [earth, clouds];
   }, []);
 
   useEffect(() => {
     let alive = true;
-    Promise.all([loadTexture(earthAsset, true), loadTexture(topoAsset, false), loadTexture(geoAsset, false), loadTexture(lightsAsset, false), loadTexture(cloudsAsset, false)])
-      .then(([earth, topo, geo, lights, clouds]) => {
+    Promise.all([loadTexture(earthAsset, true, 8), loadTexture(reliefAsset, false, 8), loadTexture(geoAsset, false), loadTexture(lightsAsset, false), loadTexture(cloudsAsset, false)])
+      .then(([earth, relief, geo, lights, clouds]) => {
         if (!alive) return;
         material.uniforms.uEarth!.value = earth;
-        material.uniforms.uTopo!.value = topo;
+        material.uniforms.uRelief!.value = relief;
         material.uniforms.uGeo!.value = geo;
         material.uniforms.uLights!.value = lights;
         clouds.wrapS = THREE.RepeatWrapping;
         clouds.needsUpdate = true;
         material.uniforms.uClouds!.value = clouds;
+        cloudMaterial.uniforms.uClouds!.value = clouds;
         material.uniforms.uHasMap!.value = 1;
       })
       .catch(() => {
@@ -129,16 +151,26 @@ function Earth() {
     return () => {
       alive = false;
     };
-  }, [material]);
+  }, [material, cloudMaterial]);
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, delta) => {
     material.uniforms.uTime!.value = clock.elapsedTime;
+    cloudMaterial.uniforms.uTime!.value = clock.elapsedTime;
+    cloudUniform.value += (cloudTarget - cloudUniform.value) * (1 - Math.pow(0.02, Math.min(delta, 0.1)));
+    // The shell fades in only once the real cloud map is loaded.
+    cloudMaterial.uniforms.uAmt!.value = cloudUniform.value * (material.uniforms.uHasMap!.value as number);
   });
 
   return (
-    <mesh material={material}>
-      <sphereGeometry args={[1, 72, 48]} />
-    </mesh>
+    <group>
+      <mesh material={material}>
+        <sphereGeometry args={[1, 128, 96]} />
+      </mesh>
+      {/* Drawn first among transparent objects so launch markers, orbits and labels stay on top. */}
+      <mesh material={cloudMaterial} scale={1.007} renderOrder={-1}>
+        <sphereGeometry args={[1, 96, 64]} />
+      </mesh>
+    </group>
   );
 }
 

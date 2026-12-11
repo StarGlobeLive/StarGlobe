@@ -2,8 +2,8 @@
 
 import { Canvas } from "@react-three/fiber";
 import type { LaunchSummary } from "@starglobe/data";
-import { useRef, type PointerEvent, type WheelEvent } from "react";
-import { BASE_PITCH, GlobeScene, type Spin } from "./scene";
+import { useRef, useState, type PointerEvent, type WheelEvent } from "react";
+import { BASE_PITCH, GlobeScene, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
 
 /** The app's globe (same scene as the iPhone app) with web gestures: drag, pinch and wheel zoom. */
 export default function GlobeStage({
@@ -25,6 +25,7 @@ export default function GlobeStage({
   sites?: LaunchSummary[];
 }) {
   const tapInfo = useRef({ t: 0, x: 0, y: 0, multi: false });
+  const [clouds, setClouds] = useState(cloudLayerOn);
   const spin = useRef<Spin>({ yaw: 0.4, pitch: BASE_PITCH, dist: 7, dragging: false, hold: false, holdUntil: 0, lastTouch: 0, baseDist: 7, ready: false });
   const box = useRef<HTMLDivElement>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -117,6 +118,20 @@ export default function GlobeStage({
         </button>
         <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1.4)} className="grid h-9 w-9 place-items-center rounded-full border border-cyan/70 bg-ink/70 text-xl leading-none text-cyan backdrop-blur hover:bg-ink">
           −
+        </button>
+        <button
+          type="button"
+          aria-label={clouds ? "Hide clouds" : "Show clouds"}
+          aria-pressed={clouds}
+          onClick={() => {
+            setCloudLayer(!clouds);
+            setClouds(!clouds);
+          }}
+          className={`grid h-9 w-9 place-items-center rounded-full border bg-ink/70 backdrop-blur hover:bg-ink ${clouds ? "border-cyan/70 text-cyan" : "border-cyan/30 text-cyan/50"}`}
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill={clouds ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.6" aria-hidden>
+            <path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.1 4.5 4.5 0 0 0 7 18z" />
+          </svg>
         </button>
       </div>
     </div>

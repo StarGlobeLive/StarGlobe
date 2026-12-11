@@ -4,7 +4,7 @@ import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 
 import { AccessibilityInfo, PanResponder, Platform, StyleSheet, View, type GestureResponderEvent } from "react-native";
 import { RoundButton } from "../hud";
 import { FallbackGlobe } from "./fallback-globe";
-import { BASE_PITCH, GlobeScene, type Spin } from "./scene";
+import { BASE_PITCH, GlobeScene, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
 
 class GlobeBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -44,6 +44,7 @@ export function GlobeView({
   zoomTop: number;
   sites?: LaunchSummary[];
 }) {
+  const [clouds, setClouds] = useState(cloudLayerOn);
   const tapRef = useRef(onTap);
   tapRef.current = onTap;
   const touchStart = useRef(0);
@@ -171,6 +172,15 @@ export function GlobeView({
         <View style={[styles.zoom, { top: zoomTop }]} pointerEvents="box-none">
           <RoundButton icon="add" label="Zoom in" onPress={() => zoomBy(0.72)} />
           <RoundButton icon="remove" label="Zoom out" onPress={() => zoomBy(1.4)} />
+          <RoundButton
+            icon={clouds ? "cloud" : "cloud-outline"}
+            label={clouds ? "Hide clouds" : "Show clouds"}
+            color={clouds ? undefined : "rgba(143,227,255,0.55)"}
+            onPress={() => {
+              setCloudLayer(!clouds);
+              setClouds(!clouds);
+            }}
+          />
         </View>
       </View>
     </GlobeBoundary>
