@@ -127,12 +127,16 @@ export const earthFragment = /* glsl */ `
     vec3 east = normalize(cross(pole, P) + vec3(1e-4, 0.0, 0.0));
     float lonM = atan(dot(east, vec3(0.0, 0.0, 1.0)), dot(east, vec3(1.0, 0.0, 0.0)));
     float wave = sin(lonM * 7.0 + uTime * 0.21) * 0.012 + sin(lonM * 13.0 - uTime * 0.13 + 1.7) * 0.007;
-    float ovalC = 0.352 + wave;  // ~69.4 deg magnetic latitude
-    float oval = exp(-pow((ml - ovalC) / 0.034, 2.0));
+    // ml is sin(magnetic latitude); the oval sits at ~69.5 deg magnetic latitude -> sin(69.5) = 0.9367.
+    float mlat = degrees(asin(clamp(ml, -1.0, 1.0)));
+    float ovalC = 69.5 + wave * 57.3;
+    float oval = exp(-pow((mlat - ovalC) / 2.6, 2.0));
     float curtain = 0.55 + 0.45 * sin(lonM * 23.0 + sin(lonM * 9.0 - uTime * 0.3) * 2.0 + uTime * 0.45);
-    curtain *= 0.7 + 0.3 * sin(lonM * 41.0 - uTime * 0.6 + ml * 30.0);
-    float upper = smoothstep(ovalC, ovalC + 0.06, ml) * exp(-pow((ml - ovalC - 0.03) / 0.05, 2.0));
-    float auroraVis = oval * clamp(curtain, 0.0, 1.0) * (1.0 - smoothstep(-0.2, 0.12, ndl)) * (1.0 - cloudHere * 0.6);
+    curtain *= 0.7 + 0.3 * sin(lonM * 41.0 - uTime * 0.6 + mlat * 0.5);
+    float upper = smoothstep(ovalC, ovalC + 3.5, mlat) * exp(-pow((mlat - ovalC - 2.0) / 3.0, 2.0));
+    // Hard cut: nothing below 60 deg magnetic latitude (well clear of mid-latitudes and the tropics).
+    float polarOnly = smoothstep(64.0, 67.0, mlat);
+    float auroraVis = oval * polarOnly * clamp(curtain, 0.0, 1.0) * (1.0 - smoothstep(-0.2, 0.12, ndl)) * (1.0 - cloudHere * 0.6);
     color += (vec3(0.12, 1.0, 0.42) * 0.2 + vec3(0.55, 0.2, 0.9) * upper * 0.25) * auroraVis;
 
     // Filmic tone map, then encode to display sRGB.
