@@ -18,7 +18,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import * as THREE from "three";
 import { decimateTrack, latLonToVec, lerpAngle, viewAngles } from "./math";
-import { atmosFragment, atmosVertex, billVertex, cloudFragment, cloudVertex, earthFragment, earthVertex, moonFragment, skyFragment, skyVertex, ghostFragment, sunGlowFragment, trailFragment, trailVertex } from "./shaders";
+import { atmosFragment, atmosVertex, billVertex, cloudFragment, cloudVertex, earthFragment, earthVertex, moonFragment, skyFragment, skyVertex, ghostFragment, starFragment, starVertex, sunGlowFragment, trailFragment, trailVertex } from "./shaders";
 
 const ALT = 4.6;
 const earthAsset = "/textures/earth.jpg";
@@ -183,7 +183,7 @@ function Sky({ spin }: { spin: MutableRefObject<Spin> }) {
   const material = useMemo(
     () =>
       new THREE.ShaderMaterial({
-        uniforms: { uMilky: { value: blankTexture() }, uHasSky: { value: 0 } },
+        uniforms: { uMilky: { value: blankTexture() }, uHasSky: { value: 0 }, uSun: sunUniform },
         vertexShader: skyVertex,
         fragmentShader: skyFragment,
         side: THREE.BackSide,
@@ -208,7 +208,7 @@ function Sky({ spin }: { spin: MutableRefObject<Spin> }) {
       clearTimeout(timer);
     };
   }, [material]);
-  const [dim, bright] = useMemo(() => {
+  const { dim, bright, dimMat, brightMat } = useMemo(() => {
     const make = (count: number) => {
       const positions = new Float32Array(count * 3);
       for (let index = 0; index < count; index += 1) {
@@ -221,24 +221,31 @@ function Sky({ spin }: { spin: MutableRefObject<Spin> }) {
       }
       return positions;
     };
-    return [make(1100), make(130)];
+    const starMaterial = (color: string, size: number, opacity: number) =>
+      new THREE.ShaderMaterial({
+        uniforms: { uColor: { value: new THREE.Color(color) }, uSize: { value: size }, uOpacity: { value: opacity }, uSun: sunUniform },
+        vertexShader: starVertex,
+        fragmentShader: starFragment,
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+      });
+    return { dim: make(1100), bright: make(130), dimMat: starMaterial("#b9d8ee", 1.5, 0.7), brightMat: starMaterial("#eaf8ff", 2.6, 0.95) };
   }, []);
   return (
     <group ref={drift}>
       <mesh material={material}>
         <sphereGeometry args={[22, 32, 24]} />
       </mesh>
-      <points>
+      <points material={dimMat}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[dim, 3]} />
         </bufferGeometry>
-        <pointsMaterial color="#b9d8ee" size={1.5} sizeAttenuation={false} transparent opacity={0.7} depthWrite={false} />
       </points>
-      <points>
+      <points material={brightMat}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[bright, 3]} />
         </bufferGeometry>
-        <pointsMaterial color="#eaf8ff" size={2.6} sizeAttenuation={false} transparent opacity={0.95} depthWrite={false} />
       </points>
     </group>
   );

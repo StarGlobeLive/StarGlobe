@@ -82,10 +82,21 @@ export const earthFragment = /* glsl */ `
     vec3 color = albedo * sunCol * lit * shade;
 
     // Ocean: GGX sun glint (sharp core + wider rough sheen) with Schlick Fresnel, and a Fresnel sky reflection.
+    // Wind-rippled ocean glint: three animated wave octaves tilt the surface normal before the specular term.
+    // Each octave fades out as its wavelength nears pixel size, so it shimmers finely at orbital distance and
+    // stays crisp (no static noise) when zoomed in.
+    vec2 sph = vec2(vUv.x * 6.2831853, (vUv.y - 0.5) * 3.1415927);
+    float pxf = max(length(dFdx(sph)), length(dFdy(sph)));
+    float t = uTime;
+    vec2 g1 = vec2(cos(dot(sph, vec2(310.0, 170.0)) + t * 0.7), sin(dot(sph, vec2(-140.0, 290.0)) - t * 0.55));
+    vec2 g2 = vec2(sin(dot(sph, vec2(830.0, -520.0)) - t * 1.1), cos(dot(sph, vec2(470.0, 760.0)) + t * 0.9));
+    vec2 g3 = vec2(cos(dot(sph, vec2(-1900.0, 1250.0)) + t * 1.6), sin(dot(sph, vec2(1500.0, 1750.0)) - t * 1.3));
+    vec2 slope = g1 * 0.55 * (1.0 - smoothstep(0.004, 0.02, pxf)) + g2 * 0.35 * (1.0 - smoothstep(0.0016, 0.008, pxf)) + g3 * 0.22 * (1.0 - smoothstep(0.0007, 0.0033, pxf));
+    vec3 Nw = normalize(N + (vTangentW * slope.x + vBitangentW * slope.y) * 0.085 * water);
     vec3 H = normalize(L + V);
-    float ndh = max(dot(N, H), 0.0);
+    float ndh = max(dot(Nw, H), 0.0);
     float F = 0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
-    float spec = (ggx(ndh, 0.2) * 0.75 + ggx(ndh, 0.45) * 0.25) * F / (4.0 * max(ndv, 0.1)) * max(ndl, 0.0);
+    float spec = (ggx(ndh, 0.16) * 0.8 + ggx(ndh, 0.42) * 0.2) * F / (4.0 * max(ndv, 0.1)) * max(ndl, 0.0);
     color += sunCol * spec * water * (1.0 - cloudHere * 0.85) * shade;
     float Fv = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
     color += vec3(0.12, 0.3, 0.7) * Fv * water * dayMask * 0.6;
@@ -106,6 +117,23 @@ export const earthFragment = /* glsl */ `
     float tw = exp(-pow(ndl / 0.1, 2.0));
     float tw2 = exp(-pow((ndl + 0.1) / 0.08, 2.0));
     color += vec3(1.0, 0.42, 0.14) * tw * 0.07 + vec3(0.2, 0.08, 0.4) * tw2 * 0.03 + vec3(0.01, 0.025, 0.08) * path * (1.0 - hazeLit);
+
+    // Subtle polar aurora: ovals around the geomagnetic poles (80.7N 72.7W / 80.7S 107.3E), mainly on the night side.
+    vec3 P = N;
+    float mlN = dot(P, vec3(0.0481, 0.9869, 0.1543));
+    float mlS = dot(P, vec3(-0.0481, -0.9869, -0.1543));
+    float ml = max(mlN, mlS);
+    vec3 pole = mlN > mlS ? vec3(0.0481, 0.9869, 0.1543) : vec3(-0.0481, -0.9869, -0.1543);
+    vec3 east = normalize(cross(pole, P) + vec3(1e-4, 0.0, 0.0));
+    float lonM = atan(dot(east, vec3(0.0, 0.0, 1.0)), dot(east, vec3(1.0, 0.0, 0.0)));
+    float wave = sin(lonM * 7.0 + uTime * 0.21) * 0.012 + sin(lonM * 13.0 - uTime * 0.13 + 1.7) * 0.007;
+    float ovalC = 0.352 + wave;  // ~69.4 deg magnetic latitude
+    float oval = exp(-pow((ml - ovalC) / 0.034, 2.0));
+    float curtain = 0.55 + 0.45 * sin(lonM * 23.0 + sin(lonM * 9.0 - uTime * 0.3) * 2.0 + uTime * 0.45);
+    curtain *= 0.7 + 0.3 * sin(lonM * 41.0 - uTime * 0.6 + ml * 30.0);
+    float upper = smoothstep(ovalC, ovalC + 0.06, ml) * exp(-pow((ml - ovalC - 0.03) / 0.05, 2.0));
+    float auroraVis = oval * clamp(curtain, 0.0, 1.0) * (1.0 - smoothstep(-0.2, 0.12, ndl)) * (1.0 - cloudHere * 0.6);
+    color += (vec3(0.12, 1.0, 0.42) * 0.2 + vec3(0.55, 0.2, 0.9) * upper * 0.25) * auroraVis;
 
     // Filmic tone map, then encode to display sRGB.
     color = pow(aces(color * 1.05), vec3(1.0 / 2.2));
@@ -174,8 +202,10 @@ export const cloudFragment = /* glsl */ `
 
 export const skyVertex = /* glsl */ `
   varying vec2 vUv;
+  varying vec3 vPosW;
   void main() {
     vUv = uv;
+    vPosW = (modelMatrix * vec4(position, 1.0)).xyz;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
@@ -184,12 +214,42 @@ export const skyFragment = /* glsl */ `
   precision highp float;
   uniform sampler2D uMilky;
   uniform float uHasSky;
+  uniform vec3 uSun;
   varying vec2 vUv;
+  varying vec3 vPosW;
   void main() {
     vec3 milky = texture2D(uMilky, vUv).rgb;
     milky = pow(max(milky, 0.0), vec3(0.85)) * 1.25;
     milky.g *= 0.82;
+    // Sun glare: stars and the astrophoto backdrop dim smoothly inside a wide cone around the sun.
+    float c = dot(normalize(vPosW - cameraPosition), normalize(uSun));
+    float glare = smoothstep(0.55, 0.995, c);
+    milky *= 1.0 - 0.82 * glare * glare;
     gl_FragColor = vec4(mix(vec3(0.0), milky, uHasSky), 1.0);
+  }
+`;
+
+/** Procedural star points that fade near the sun's glare (replaces plain PointsMaterial). */
+export const starVertex = /* glsl */ `
+  uniform float uSize;
+  varying vec3 vPosW;
+  void main() {
+    vPosW = (modelMatrix * vec4(position, 1.0)).xyz;
+    gl_PointSize = uSize;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+export const starFragment = /* glsl */ `
+  precision highp float;
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  uniform vec3 uSun;
+  varying vec3 vPosW;
+  void main() {
+    float c = dot(normalize(vPosW - cameraPosition), normalize(uSun));
+    float glare = smoothstep(0.55, 0.995, c);
+    gl_FragColor = vec4(uColor, uOpacity * (1.0 - 0.9 * glare));
   }
 `;
 
