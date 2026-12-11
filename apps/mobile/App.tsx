@@ -2,12 +2,14 @@ import { isUpcoming, pickLiveLaunch, type LaunchSummary } from "@starglobe/data"
 import { fallbackUpcoming } from "@starglobe/data/fallback";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { CountdownPill, GlassTabBar, GlidePanel, NextPanel, RoundButton, TAB_BAR_HEIGHT, useNow, type TabId } from "./src/hud";
 import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./src/hub-panels";
 import { PreviewSheet } from "./src/preview-sheet";
 import { LiveHud } from "./src/live-hud";
+import { BaseCard } from "./src/base-card";
+import { getGlobePrefs, setSelectedBase, subscribeGlobePrefs } from "./src/globe/globe-prefs";
 import { Push } from "./src/ui";
 import { getInsets } from "./src/insets";
 import { AlertsPanel } from "./src/alerts-panel";
@@ -46,6 +48,7 @@ type GlobeSlotProps = {
   zoomTop: number;
   sites: LaunchSummary[];
   onSimulate?: () => void;
+  onBaseTap?: (id: string) => void;
 };
 
 function GlobeSlot(props: GlobeSlotProps) {
@@ -64,6 +67,7 @@ export default function App() {
   // Live Launch mode: a real launch inside T-60 s .. T+10 min, or a simulated demo.
   const [live, setLive] = useState<{ launch: LaunchSummary; sim: boolean } | null>(null);
   const dismissed = useRef(new Set<string>());
+  const globePrefs = useSyncExternalStore(subscribeGlobePrefs, getGlobePrefs, getGlobePrefs);
   const { width, height } = useWindowDimensions();
   const insets = getInsets();
 
@@ -194,8 +198,13 @@ export default function App() {
             const target = nextLaunch ?? globeLaunches[0];
             if (target) startLive(target, true);
           }}
+          onBaseTap={(id) => {
+            setTab(null);
+            setSelectedBase(id);
+          }}
           onTap={() => {
             if (live) stopLive();
+            else if (globePrefs.mode === "bases" && globePrefs.base && !preview && !tab) setSelectedBase(null);
             else if (preview) setPreview(null);
             else if (tab) setTab(null);
           }}
@@ -211,6 +220,9 @@ export default function App() {
         <RoundButton icon={tab === "alerts" ? "notifications" : "notifications-outline"} label="Alerts" onPress={() => toggle("alerts")} />
       </View>
       {live ? <LiveHud launch={live.launch} sim={live.sim} api={API} top={insets.top} bottom={panelBottom} onClose={stopLive} /> : null}
+      {globePrefs.mode === "bases" && !live && !preview && !tab ? (
+        <BaseCard baseId={globePrefs.base} bottom={panelBottom} maxListHeight={Math.round(height * 0.42)} />
+      ) : null}
       {preview && !live ? <PreviewSheet launch={preview} bottom={panelBottom} reduce={false} onClose={() => setPreview(null)} /> : null}
       <GlidePanel active={tab} height={panelHeight} bottom={panelBottom} titles={TITLES} onClose={() => setTab(null)}>
         {(shown) => {

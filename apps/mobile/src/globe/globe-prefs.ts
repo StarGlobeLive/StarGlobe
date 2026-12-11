@@ -1,0 +1,59 @@
+/** Globe display preferences shared by the 3D scene, the labels and the HUD (no React state needed in the scene). */
+export type GlobeMode = "realistic" | "holographic" | "bases";
+
+export interface GlobePrefs {
+  mode: GlobeMode;
+  grid: boolean;
+  /** Launch base selected in Launch Bases mode (id from LAUNCH_BASES), or null. */
+  base: string | null;
+}
+
+let prefs: GlobePrefs = { mode: "realistic", grid: true, base: null };
+const listeners = new Set<() => void>();
+
+export function getGlobePrefs(): GlobePrefs {
+  return prefs;
+}
+
+export function subscribeGlobePrefs(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function update(next: Partial<GlobePrefs>) {
+  prefs = { ...prefs, ...next };
+  listeners.forEach((listener) => listener());
+}
+
+export function setGlobeMode(mode: GlobeMode) {
+  if (prefs.mode !== mode) update({ mode });
+}
+
+export function setSelectedBase(id: string | null) {
+  if (prefs.base !== id) update({ base: id });
+}
+
+export function setGridLayer(on: boolean) {
+  if (prefs.grid !== on) update({ grid: on });
+}
+
+/** Screen positions of launch-base markers (CSS px / RN points), refreshed by the scene for tap hit-testing. */
+export const baseScreen = new Map<string, { x: number; y: number; on: boolean }>();
+
+/** The nearest visible base marker within `radius` px of a tap, or null. */
+export function hitBase(x: number, y: number, radius = 26): string | null {
+  if (prefs.mode !== "bases") return null;
+  let best: string | null = null;
+  let bestD = radius;
+  baseScreen.forEach((point, id) => {
+    if (!point.on) return;
+    const d = Math.hypot(point.x - x, point.y - y);
+    if (d < bestD) {
+      bestD = d;
+      best = id;
+    }
+  });
+  return best;
+}

@@ -29,6 +29,10 @@ export const earthFragment = /* glsl */ `
   uniform float uTime;
   uniform float uLine;
   uniform float uCloudAmt;
+  // Globe mode weights (realistic, holographic, launch bases), eased on the CPU so modes cross-fade.
+  uniform vec3 uMode;
+  // 10-degree graticule visibility (0..1).
+  uniform float uGrid;
   varying vec2 vUv;
   varying vec3 vNormalW;
   varying vec3 vPosW;
@@ -36,6 +40,39 @@ export const earthFragment = /* glsl */ `
   varying vec3 vBitangentW;
 
   const float PI = 3.14159265;
+
+  // Sine-free lattice hash (stable in fp32 at large lattice coordinates).
+  float hash13(vec3 p) {
+    p = fract(p * 0.3183099 + 0.1);
+    p *= 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+  }
+
+  // Quintic 3D value noise; returns only its analytic gradient (non-periodic, no sine lattice).
+  vec3 noiseGrad(vec3 x) {
+    vec3 i = floor(x);
+    vec3 f = fract(x);
+    vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    vec3 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+    float a = hash13(i);
+    float b = hash13(i + vec3(1.0, 0.0, 0.0));
+    float c = hash13(i + vec3(0.0, 1.0, 0.0));
+    float d = hash13(i + vec3(1.0, 1.0, 0.0));
+    float e = hash13(i + vec3(0.0, 0.0, 1.0));
+    float f1 = hash13(i + vec3(1.0, 0.0, 1.0));
+    float g = hash13(i + vec3(0.0, 1.0, 1.0));
+    float h = hash13(i + vec3(1.0, 1.0, 1.0));
+    float k1 = b - a;
+    float k2 = c - a;
+    float k3 = e - a;
+    float k4 = a - b - c + d;
+    float k5 = a - c - e + g;
+    float k6 = a - b - e + f1;
+    float k7 = -a + b + c - d + e - f1 - g + h;
+    return du * vec3(k1 + k4 * u.y + k6 * u.z + k7 * u.y * u.z,
+                     k2 + k5 * u.z + k4 * u.x + k7 * u.z * u.x,
+                     k3 + k6 * u.x + k5 * u.y + k7 * u.x * u.y);
+  }
 
   vec3 aces(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
@@ -82,21 +119,33 @@ export const earthFragment = /* glsl */ `
     vec3 color = albedo * sunCol * lit * shade;
 
     // Ocean: GGX sun glint (sharp core + wider rough sheen) with Schlick Fresnel, and a Fresnel sky reflection.
-    // Wind-rippled ocean glint: three animated wave octaves tilt the surface normal before the specular term.
-    // Each octave fades out as its wavelength nears pixel size, so it shimmers finely at orbital distance and
-    // stays crisp (no static noise) when zoomed in.
-    vec2 sph = vec2(vUv.x * 6.2831853, (vUv.y - 0.5) * 3.1415927);
-    float pxf = max(length(dFdx(sph)), length(dFdy(sph)));
+    // Wind-rippled glint: three octaves of 3D value-noise slopes on the sphere, each rotated by a different
+    // matrix, at irrational frequency ratios (x2.71, x2.37) and drifting in different directions, so there is
+    // no lattice, waffle or checkerboard at any zoom. Octaves fade out before they alias, and the lost
+    // micro-slope is handed to the GGX roughness instead (the glint widens rather than sparkling).
+    float pxN = max(length(dFdx(N)), length(dFdy(N)));
     float t = uTime;
-    vec2 g1 = vec2(cos(dot(sph, vec2(310.0, 170.0)) + t * 0.7), sin(dot(sph, vec2(-140.0, 290.0)) - t * 0.55));
-    vec2 g2 = vec2(sin(dot(sph, vec2(830.0, -520.0)) - t * 1.1), cos(dot(sph, vec2(470.0, 760.0)) + t * 0.9));
-    vec2 g3 = vec2(cos(dot(sph, vec2(-1900.0, 1250.0)) + t * 1.6), sin(dot(sph, vec2(1500.0, 1750.0)) - t * 1.3));
-    vec2 slope = g1 * 0.55 * (1.0 - smoothstep(0.004, 0.02, pxf)) + g2 * 0.35 * (1.0 - smoothstep(0.0016, 0.008, pxf)) + g3 * 0.22 * (1.0 - smoothstep(0.0007, 0.0033, pxf));
-    vec3 Nw = normalize(N + (vTangentW * slope.x + vBitangentW * slope.y) * 0.085 * water);
+    const mat3 R1 = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64);
+    const mat3 R2 = mat3(0.54, -0.42, 0.73, 0.84, 0.32, -0.44, -0.05, 0.85, 0.53);
+    const float F1 = 330.0;
+    const float F2 = 894.3;
+    const float F3 = 2119.5;
+    float o1 = 1.0 - smoothstep(0.35, 0.9, F1 * pxN);
+    float o2 = 1.0 - smoothstep(0.35, 0.9, F2 * pxN);
+    float o3 = 1.0 - smoothstep(0.35, 0.9, F3 * pxN);
+    vec3 gN = vec3(0.0);
+    if (water > 0.01) {
+      gN += noiseGrad(N * F1 + vec3(t * 0.31, -t * 0.17, t * 0.23)) * (0.5 * o1);
+      gN += R1 * noiseGrad((N * F2) * R1 + vec3(-t * 0.47, t * 0.29, t * 0.11)) * (0.32 * o2);
+      gN += R2 * noiseGrad((N * F3) * R2 + vec3(t * 0.21, t * 0.53, -t * 0.37)) * (0.2 * o3);
+    }
+    vec2 slope = vec2(dot(gN, vTangentW), dot(gN, vBitangentW));
+    float lost = 0.5 * (1.0 - o1) + 0.32 * (1.0 - o2) + 0.2 * (1.0 - o3);
+    vec3 Nw = normalize(N + (vTangentW * slope.x + vBitangentW * slope.y) * 0.11 * water);
     vec3 H = normalize(L + V);
     float ndh = max(dot(Nw, H), 0.0);
     float F = 0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
-    float spec = (ggx(ndh, 0.16) * 0.8 + ggx(ndh, 0.42) * 0.2) * F / (4.0 * max(ndv, 0.1)) * max(ndl, 0.0);
+    float spec = (ggx(ndh, 0.16 + 0.1 * lost) * 0.8 + ggx(ndh, 0.42 + 0.06 * lost) * 0.2) * F / (4.0 * max(ndv, 0.1)) * max(ndl, 0.0);
     color += sunCol * spec * water * (1.0 - cloudHere * 0.85) * shade;
     float Fv = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
     color += vec3(0.12, 0.3, 0.7) * Fv * water * dayMask * 0.6;
@@ -139,18 +188,40 @@ export const earthFragment = /* glsl */ `
     float auroraVis = oval * polarOnly * clamp(curtain, 0.0, 1.0) * (1.0 - smoothstep(-0.2, 0.12, ndl)) * (1.0 - cloudHere * 0.6);
     color += (vec3(0.12, 1.0, 0.42) * 0.2 + vec3(0.55, 0.2, 0.9) * upper * 0.25) * auroraVis;
 
-    // Filmic tone map, then encode to display sRGB.
-    color = pow(aces(color * 1.05), vec3(1.0 / 2.2));
+    // Filmic tone map, then encode to display sRGB (realistic mode).
+    vec3 colR = pow(aces(color * 1.05), vec3(1.0 / 2.2));
 
-    // Holographic overlays (coastlines, borders, rivers) drawn crisply on top in display space.
+    // Holographic and launch-bases looks, built in display space from the same masks.
+    float landM = (1.0 - water) * uHasMap;
+    float hill = clamp(0.5 + 1.6 * dot(nt, vec2(-0.7071, 0.7071)), 0.0, 1.0);
+    float rim = pow(1.0 - ndv, 2.6);
+    vec3 holo = mix(vec3(0.004, 0.014, 0.032), vec3(0.02, 0.16, 0.2) * (0.45 + 1.1 * hill), landM);
+    holo *= 0.65 + 0.35 * dayMask;
+    holo += vec3(0.08, 0.7, 0.95) * rim * 0.55;
+    float scan = 0.5 + 0.5 * sin(gl_FragCoord.y * 1.6 - uTime * 3.0);
+    float sweep = exp(-pow((fract(vUv.y - uTime * 0.035) - 0.5) * 22.0, 2.0));
+    holo *= 0.88 + 0.12 * scan;
+    holo += vec3(0.05, 0.45, 0.6) * sweep * 0.1;
+    holo += vec3(0.25, 0.9, 1.0) * pow(lights, 1.5) * 0.6 * nightAmt;
+    vec3 slate = mix(vec3(0.028, 0.04, 0.062), vec3(0.115, 0.13, 0.155) * (0.75 + 0.5 * hill), landM) * (0.82 + 0.18 * dayMask);
+    slate += vec3(0.1, 0.16, 0.24) * rim * 0.35;
+    color = colR * uMode.x + holo * uMode.y + slate * uMode.z;
+
+    // Overlays (borders R, coastlines G, rivers B) drawn crisply on top in display space, styled per mode.
     vec3 geo = texture2D(uGeo, vUv).rgb;
     vec3 line = vec3(0.66, 0.94, 1.0);
     float lo = mix(0.04, 0.32, uLine);
     float hi = mix(0.4, 0.8, uLine);
     float vis = 0.5 + 0.12 * dayMask;
-    color = mix(color, vec3(0.5, 0.86, 1.0), smoothstep(lo, hi, geo.r) * 0.55 * vis);
-    color = mix(color, line, smoothstep(lo, hi, geo.g) * 0.85 * vis);
-    color = mix(color, vec3(0.42, 0.78, 1.0), smoothstep(lo, hi, geo.b) * 0.75 * vis);
+    float bS = 0.55 * vis * uMode.x + 0.8 * uMode.y + 0.85 * uMode.z;
+    vec3 bC = vec3(0.5, 0.86, 1.0) * uMode.x + vec3(0.3, 0.95, 1.0) * uMode.y + vec3(0.86, 0.9, 0.96) * uMode.z;
+    float cS = 0.85 * vis * uMode.x + uMode.y + 0.75 * uMode.z;
+    vec3 cC = line * uMode.x + vec3(0.55, 1.0, 1.0) * uMode.y + vec3(0.62, 0.74, 0.86) * uMode.z;
+    float rS = 0.75 * vis * uMode.x + 0.35 * uMode.y;
+    color = mix(color, bC, smoothstep(lo, hi, geo.r) * bS);
+    color = mix(color, cC, smoothstep(lo, hi, geo.g) * cS);
+    color = mix(color, vec3(0.42, 0.78, 1.0), smoothstep(lo, hi, geo.b) * rS);
+    color += vec3(0.1, 0.6, 0.8) * smoothstep(lo * 0.5, hi, max(geo.g, geo.r)) * 0.22 * uMode.y;
     // Graticule every 10 degrees: latitude parallels and longitude meridians, ~1 px wide via screen-space fwidth.
     float latDeg = (vUv.y - 0.5) * 180.0;
     float lonDeg = (vUv.x - 0.5) * 360.0;
@@ -170,7 +241,7 @@ export const earthFragment = /* glsl */ `
     // Equator and Prime Meridian slightly clearer.
     float eq = (1.0 - smoothstep(0.5, 1.5, abs(latDeg) / max(fwidth(latDeg), 1e-5))) * 0.16;
     float pm = (1.0 - smoothstep(0.5, 1.5, abs(lonDeg) / min(max(fwidth(lonDeg), 1e-5), 10.0))) * polar * 0.14;
-    color = mix(color, vec3(0.62, 0.92, 1.0), clamp(gridA + eq + pm, 0.0, 0.4));
+    color = mix(color, vec3(0.62, 0.92, 1.0), clamp(gridA + eq + pm, 0.0, 0.4) * uGrid * (1.0 + 0.35 * uMode.y));
     gl_FragColor = vec4(color, 1.0);
   }
 `;

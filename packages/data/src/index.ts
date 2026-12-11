@@ -53,3 +53,5 @@ export {
   formatLiveClock,
 } from "./live";
 export type { LiveMilestone, LiveMilestoneId } from "./live";
+export { LAUNCH_BASES, BASE_REGIONS, basesByRegion, findBase } from "./launch-bases";
+export type { LaunchBase, BaseRegion, CadenceTier } from "./launch-bases";

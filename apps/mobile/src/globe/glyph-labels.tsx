@@ -1,9 +1,10 @@
-import { clusterSites, shortSiteName, vehicleHue, type LaunchSummary } from "@starglobe/data";
+import { LAUNCH_BASES, clusterSites, shortSiteName, vehicleHue, type LaunchSummary } from "@starglobe/data";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import * as THREE from "three";
 import { COUNTRY_LABELS, RIVER_LABELS, SEA_LABELS } from "./geo-labels";
 import { GLYPHS, GLYPH_BASE_Y, GLYPH_CH, GLYPH_COLS, GLYPH_CW, GLYPH_EM, GLYPH_H, GLYPH_PAD_X, GLYPH_W } from "./glyph-table";
+import { getGlobePrefs } from "./globe-prefs";
 import { latLonToVec } from "./math";
 import { labelFragment, labelVertex } from "./shaders";
 import { sunDir } from "./sun";
@@ -126,6 +127,24 @@ function geoItems(): Item[] {
   for (let lon = -180; lon < 180; lon += 30) {
     const text = lon === 0 || Math.abs(lon) === 180 ? `${Math.abs(lon)}${DEG}` : `${Math.abs(lon)}${DEG}${lon > 0 ? "E" : "W"}`;
     degree(`dlon:${lon}`, text, 0, lon, [0, -8], 8.2);
+  }
+  // Launch bases (shown in Launch Bases mode only): big hubs always, smaller sites as you zoom in.
+  for (const base of LAUNCH_BASES) {
+    const tier = base.cadenceTier;
+    out.push({
+      id: `b:${base.id}`,
+      text: base.short,
+      kind: tier === "major" ? 5 : 3,
+      font: 0,
+      size: tier === "major" ? 9 : 8,
+      track: 0.08,
+      left: true,
+      px: [9, 0],
+      u: unit(base.lat, base.lon),
+      lift: 1.006,
+      priority: tier === "major" ? 0.6 : tier === "medium" ? 2.2 : 3.6,
+      gate: (z) => (tier === "major" ? true : tier === "medium" ? z < 0.85 : z < 0.6),
+    });
   }
   out.push({
     id: "sun",
@@ -378,13 +397,21 @@ export function GeoLabels({ spin, launches }: { spin: MutableRefObject<Spin>; la
       const cz = cam.position.z / dist;
       const horizon = 1 / dist;
       const scale = u.uScale!.value as number;
+      const prefs = getGlobePrefs();
       type Cand = { entry: Entry; rank: number; x0: number; x1: number; y0: number; y1: number };
       const cands: Cand[] = [];
       for (const entry of entries) {
         const item = entry.item;
         entry.on = false;
         const was = entry.alpha > 0.05;
-        if (!item.gate(was ? zoom * 0.96 : zoom)) continue;
+        // Globe mode / grid filters: degree labels follow the grid switch; base labels only in Launch Bases
+        // mode, where seas, rivers and launch-pad labels give way to borders, countries and bases.
+        if (item.kind === 6 && !prefs.grid) continue;
+        const isBase = item.id.startsWith("b:");
+        if (isBase && prefs.mode !== "bases") continue;
+        if (prefs.mode === "bases" && !isBase && (item.kind === 1 || item.kind === 2 || item.kind === 3 || item.kind === 4)) continue;
+        const forced = isBase && item.id === `b:${prefs.base}`;
+        if (!forced && !item.gate(was ? zoom * 0.96 : zoom)) continue;
         const margin = item.u.x * cx + item.u.y * cy + item.u.z * cz - horizon - 0.1;
         if (margin <= (was ? 0 : 0.04)) continue;
         tmp.copy(item.u).multiplyScalar(item.lift).project(cam);
@@ -396,7 +423,7 @@ export function GeoLabels({ spin, launches }: { spin: MutableRefObject<Spin>; la
         const xa = item.left ? sx : sx - w / 2;
         const ya = sy - h / 2;
         if (xa + w < 0 || xa > size.width || ya + h < 0 || ya > size.height) continue;
-        cands.push({ entry, rank: item.priority - (was ? 2.5 : 0), x0: xa, x1: xa + w, y0: ya, y1: ya + h });
+        cands.push({ entry, rank: item.priority - (was ? 2.5 : 0) - (item.id === `b:${prefs.base}` ? 10 : 0), x0: xa, x1: xa + w, y0: ya, y1: ya + h });
       }
       cands.sort((a, b) => a.rank - b.rank);
       const placed: Cand[] = [];

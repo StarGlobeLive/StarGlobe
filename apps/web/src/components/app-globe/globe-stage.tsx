@@ -2,7 +2,8 @@
 
 import { Canvas } from "@react-three/fiber";
 import type { LaunchSummary } from "@starglobe/data";
-import { useRef, useState, type PointerEvent, type WheelEvent } from "react";
+import React, { useRef, useState, useSyncExternalStore, type PointerEvent, type WheelEvent } from "react";
+import { getGlobePrefs, hitBase, setGlobeMode, setGridLayer, subscribeGlobePrefs, type GlobeMode } from "./globe-prefs";
 import { BASE_PITCH, GlobeScene, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
 
 /** The app's globe (same scene as the iPhone app) with web gestures: drag, pinch and wheel zoom. */
@@ -15,6 +16,7 @@ export default function GlobeStage({
   onTap,
   sites,
   onSimulate,
+  onBaseTap,
 }: {
   launches: LaunchSummary[];
   selectedId: string | null;
@@ -26,7 +28,10 @@ export default function GlobeStage({
   sites?: LaunchSummary[];
   /** Start a simulated live launch (demo). */
   onSimulate?: () => void;
+  /** A click/tap on a launch-base marker in Launch Bases mode. */
+  onBaseTap?: (id: string) => void;
 }) {
+  const prefs = useSyncExternalStore(subscribeGlobePrefs, getGlobePrefs, getGlobePrefs);
   const tapInfo = useRef({ t: 0, x: 0, y: 0, multi: false });
   const [clouds, setClouds] = useState(cloudLayerOn);
   const spin = useRef<Spin>({ yaw: 0.4, pitch: BASE_PITCH, dist: 7, dragging: false, hold: false, holdUntil: 0, lastTouch: 0, baseDist: 7, ready: false });
@@ -85,7 +90,12 @@ export default function GlobeStage({
   };
   const onUp = (event: PointerEvent<HTMLDivElement>) => {
     const info = tapInfo.current;
-    if (event.type === "pointerup" && !info.multi && info.t && Date.now() - info.t < 400 && Math.hypot(event.clientX - info.x, event.clientY - info.y) < 8) onTap?.();
+    if (event.type === "pointerup" && !info.multi && info.t && Date.now() - info.t < 400 && Math.hypot(event.clientX - info.x, event.clientY - info.y) < 8) {
+      const rect = box.current?.getBoundingClientRect();
+      const id = rect ? hitBase(event.clientX - rect.left, event.clientY - rect.top, event.pointerType === "mouse" ? 16 : 26) : null;
+      if (id && onBaseTap) onBaseTap(id);
+      else onTap?.();
+    }
     if (pointers.current.size <= 1) tapInfo.current = { t: 0, x: 0, y: 0, multi: false };
     pointers.current.delete(event.pointerId);
     gesture.current = read();
@@ -113,7 +123,7 @@ export default function GlobeStage({
         gl={{ antialias: true, alpha: false, powerPreference: "high-performance" }}
         onCreated={({ gl }) => gl.setClearColor("#03060c")}
       >
-        <GlobeScene launches={launches} selectedId={selectedId} focusId={focusId} spin={spin} reduce={reduce} replayLaunch={replayLaunch} sites={sites} />
+        <GlobeScene launches={launches} selectedId={selectedId} focusId={focusId} spin={spin} reduce={reduce} replayLaunch={replayLaunch} sites={sites} baseId={prefs.mode === "bases" ? prefs.base : null} />
       </Canvas>
       <div className="absolute left-3 top-[76px] flex flex-col gap-2 md:left-5" onPointerDown={(event) => event.stopPropagation()}>
         <button type="button" aria-label="Zoom in" onClick={() => zoomBy(0.72)} className="grid h-9 w-9 place-items-center rounded-full border border-cyan/70 bg-ink/70 text-xl leading-none text-cyan backdrop-blur hover:bg-ink">
@@ -136,6 +146,41 @@ export default function GlobeStage({
             <path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.1 4.5 4.5 0 0 0 7 18z" />
           </svg>
         </button>
+        <button
+          type="button"
+          aria-label={prefs.grid ? "Hide latitude and longitude grid" : "Show latitude and longitude grid"}
+          aria-pressed={prefs.grid}
+          title="Latitude / longitude grid"
+          onClick={() => setGridLayer(!prefs.grid)}
+          className={`grid h-9 w-9 place-items-center rounded-full border bg-ink/70 backdrop-blur hover:bg-ink ${prefs.grid ? "border-cyan/70 text-cyan" : "border-cyan/30 text-cyan/50"}`}
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+            <circle cx="12" cy="12" r="8.5" />
+            <path d="M3.5 12h17M5 7.5h14M5 16.5h14M12 3.5v17M12 3.5c-3.2 3-3.2 14 0 17M12 3.5c3.2 3 3.2 14 0 17" />
+          </svg>
+        </button>
+        <div className="flex w-9 flex-col items-center gap-0.5 rounded-full border border-cyan/40 bg-ink/70 py-0.5 backdrop-blur" role="radiogroup" aria-label="Globe mode">
+          {MODES.map((mode) => {
+            const active = prefs.mode === mode.id;
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                aria-label={`${mode.label} globe`}
+                title={mode.label}
+                onClick={() => setGlobeMode(mode.id)}
+                className={`group relative grid h-8 w-8 place-items-center rounded-full border-[1.5px] transition-colors ${active ? mode.active : "border-transparent text-mist/80 hover:text-white"}`}
+              >
+                {mode.icon}
+                <span className="pointer-events-none absolute left-10 whitespace-nowrap rounded-md bg-ink/85 px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.14em] text-white opacity-0 transition-opacity group-hover:opacity-100">
+                  {mode.label.toUpperCase()}
+                </span>
+              </button>
+            );
+          })}
+        </div>
         {onSimulate ? (
           <button
             type="button"
@@ -156,3 +201,40 @@ export default function GlobeStage({
     </div>
   );
 }
+
+const MODES: { id: GlobeMode; label: string; active: string; icon: React.ReactNode }[] = [
+  {
+    id: "realistic",
+    label: "Realistic",
+    active: "border-cyan bg-cyan/15 text-cyan",
+    icon: (
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M6 8.5c2 .5 3 2 2.5 3.5s1 2.5 2.5 3-1 3-.5 4.5M14 4c-.5 1.5.5 2.5 2 2.5s2.5 1.5 1.5 3-1 3 1 4" />
+      </svg>
+    ),
+  },
+  {
+    id: "holographic",
+    label: "Holographic 3D",
+    active: "border-[#5ff6ff] bg-[#3cf0ff]/15 text-[#5ff6ff]",
+    icon: (
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+        <circle cx="12" cy="12" r="6.5" />
+        <ellipse cx="12" cy="12" rx="10.5" ry="3.6" transform="rotate(-20 12 12)" />
+        <path d="M8 10.5h8M7.8 13.5h8.4" strokeOpacity="0.6" />
+      </svg>
+    ),
+  },
+  {
+    id: "bases",
+    label: "Launch bases",
+    active: "border-[#ffc857] bg-[#ffc857]/15 text-[#ffc857]",
+    icon: (
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+        <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" />
+        <circle cx="12" cy="10" r="2.3" />
+      </svg>
+    ),
+  },
+];

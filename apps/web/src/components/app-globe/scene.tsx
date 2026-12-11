@@ -5,6 +5,7 @@ import {
   clusterSites,
   replayProfileFor,
   liveMilestones,
+  LAUNCH_BASES,
   sampleReplay,
   shortSiteName,
   simRate,
@@ -15,6 +16,7 @@ import {
 } from "@starglobe/data";
 import { publishReplay, replayClock } from "./replay-clock";
 import { GeoLabels } from "./glyph-labels";
+import { baseScreen, getGlobePrefs, type GlobeMode } from "./globe-prefs";
 import { moonDir, sunDir, updateSun } from "./sun";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type MutableRefObject, type RefObject } from "react";
@@ -26,6 +28,8 @@ const ALT = 4.6;
 const earthAsset = "/textures/earth.jpg";
 const reliefAsset = "/textures/relief.jpg";
 const geoAsset = "/textures/geo.png";
+const earth8kAsset = "/textures/earth-8k.jpg";
+const geo8kAsset = "/textures/geo-8k.png";
 const lightsAsset = "/textures/lights.jpg";
 const cloudsAsset = "/textures/clouds.jpg";
 const milkyAsset = "/textures/milkyway.jpg";
@@ -100,8 +104,39 @@ export function cloudLayerOn() {
   return cloudTarget > 0.5;
 }
 
+/** Globe mode weights (realistic, holographic, bases) and grid visibility, eased toward the HUD prefs each frame. */
+const modeUniform = { value: new THREE.Vector3(1, 0, 0) };
+const gridUniform = { value: 1 };
+const MODE_TARGET: Record<GlobeMode, [number, number, number]> = { realistic: [1, 0, 0], holographic: [0, 1, 0], bases: [0, 0, 1] };
+let prefsStamp = -1;
+/** Eases the shared mode/grid uniforms once per frame (called from Earth). */
+function easePrefs(elapsed: number, delta: number) {
+  if (elapsed === prefsStamp) return;
+  prefsStamp = elapsed;
+  const prefs = getGlobePrefs();
+  const k = 1 - Math.pow(0.015, Math.min(delta, 0.1));
+  const target = MODE_TARGET[prefs.mode];
+  const v = modeUniform.value;
+  v.set(v.x + (target[0] - v.x) * k, v.y + (target[1] - v.y) * k, v.z + (target[2] - v.z) * k);
+  gridUniform.value += ((prefs.grid ? 1 : 0) - gridUniform.value) * k;
+}
+
+/** Load the 8K map when the GPU allows it (falls back to the 4K copy on any failure). */
+function loadBest(hi: Parameters<typeof loadTexture>[0] | null, lo: Parameters<typeof loadTexture>[0], color: boolean, anisotropy = 4) {
+  return hi ? loadTexture(hi, color, anisotropy).catch(() => loadTexture(lo, color, anisotropy)) : loadTexture(lo, color, anisotropy);
+}
+
 /** Photoreal Earth: NASA day/night/relief maps on a smooth sphere, plus an elevated cloud shell sharing the cloud map. */
 function Earth() {
+  const gl = useThree((state) => state.gl);
+  const size = useThree((state) => state.size);
+  // 8K day map on tablets/desktops (GPU max texture >= 8192 and a large screen); 8K coastline/border lines
+  // whenever the GPU allows 8192 textures. Phones keep the 4K day map to stay light on memory.
+  const hiRes = useMemo(() => {
+    const max = gl.capabilities?.maxTextureSize ?? 4096;
+    return { earth: max >= 8192 && Math.min(size.width, size.height) >= 700, geo: max >= 8192 };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gl]);
   const [material, cloudMaterial] = useMemo(() => {
     const blank = blankTexture();
     const earth = new THREE.ShaderMaterial({
@@ -115,7 +150,9 @@ function Earth() {
         uHasMap: { value: 0 },
         uTime: { value: 0 },
         uLine: lineUniform,
-        uCloudAmt: cloudUniform,
+        uCloudAmt: { value: 1 },
+        uMode: modeUniform,
+        uGrid: gridUniform,
       },
       vertexShader: earthVertex,
       fragmentShader: earthFragment,
@@ -134,7 +171,7 @@ function Earth() {
 
   useEffect(() => {
     let alive = true;
-    Promise.all([loadTexture(earthAsset, true, 8), loadTexture(reliefAsset, false, 8), loadTexture(geoAsset, false), loadTexture(lightsAsset, false), loadTexture(cloudsAsset, false)])
+    Promise.all([loadBest(hiRes.earth ? earth8kAsset : null, earthAsset, true, 8), loadTexture(reliefAsset, false, 8), loadBest(hiRes.geo ? geo8kAsset : null, geoAsset, false, 8), loadTexture(lightsAsset, false), loadTexture(cloudsAsset, false)])
       .then(([earth, relief, geo, lights, clouds]) => {
         if (!alive) return;
         material.uniforms.uEarth!.value = earth;
@@ -153,14 +190,17 @@ function Earth() {
     return () => {
       alive = false;
     };
-  }, [material, cloudMaterial]);
+  }, [material, cloudMaterial, hiRes]);
 
   useFrame(({ clock }, delta) => {
+    easePrefs(clock.elapsedTime, delta);
     material.uniforms.uTime!.value = clock.elapsedTime;
     cloudMaterial.uniforms.uTime!.value = clock.elapsedTime;
     cloudUniform.value += (cloudTarget - cloudUniform.value) * (1 - Math.pow(0.02, Math.min(delta, 0.1)));
     // The shell fades in only once the real cloud map is loaded.
-    cloudMaterial.uniforms.uAmt!.value = cloudUniform.value * (material.uniforms.uHasMap!.value as number);
+    // Clouds belong to the realistic look only.
+    material.uniforms.uCloudAmt!.value = cloudUniform.value * modeUniform.value.x;
+    cloudMaterial.uniforms.uAmt!.value = cloudUniform.value * modeUniform.value.x * (material.uniforms.uHasMap!.value as number);
   });
 
   return (
@@ -267,6 +307,14 @@ function Atmosphere() {
     });
   // Inner rim plus a wide, soft scattering halo.
   const [inner, halo] = useMemo(() => [make(3, 1, new THREE.Vector3(1, 1, 1)), make(2.2, 0.34, new THREE.Vector3(0.75, 0.92, 1.1))], []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Holographic: a cyan glowing shell; launch bases: a faint, neutral rim so the map stays clean.
+  useFrame(() => {
+    const m = modeUniform.value;
+    inner.uniforms.uGain!.value = m.x + 1.15 * m.y + 0.3 * m.z;
+    halo.uniforms.uGain!.value = 0.34 * m.x + 0.5 * m.y + 0.12 * m.z;
+    (inner.uniforms.uTint!.value as THREE.Vector3).set(m.x + 0.35 * m.y + 0.8 * m.z, m.x + 1.1 * m.y + 0.9 * m.z, m.x + 1.25 * m.y + 1.0 * m.z);
+    (halo.uniforms.uTint!.value as THREE.Vector3).set(0.75 * m.x + 0.2 * m.y + 0.6 * m.z, 0.92 * m.x + 0.95 * m.y + 0.75 * m.z, 1.1 * m.x + 1.2 * m.y + 0.9 * m.z);
+  });
   return (
     <group>
       <mesh material={inner} scale={1.05}>
@@ -915,7 +963,9 @@ function Rig({
     const tanV = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
     const aspect = size.width / Math.max(1, size.height);
     // Fit the whole globe with ~9% margin on each side (portrait fits the width).
-    const base = Math.sqrt(1 + 1 / Math.pow(0.82 * tanV * Math.min(1, aspect), 2));
+    // Landscape (e.g. iPad sideways) has less height, so leave more room for the top ticker and tab bar.
+    const fill = aspect > 1 ? 0.7 : 0.82;
+    const base = Math.sqrt(1 + 1 / Math.pow(fill * tanV * Math.min(1, aspect), 2));
     state.baseDist = base;
     if (!state.ready) {
       state.dist = base;
@@ -1158,6 +1208,121 @@ function LiveSites({ sites, spin }: { sites: LaunchSummary[]; spin: MutableRefOb
   );
 }
 
+/** Launch Bases mode: glowing markers for every known orbital launch base (gold hubs, cyan medium, soft blue small). */
+const TIER_STYLE = {
+  major: { color: "#ffc857", size: 1.35 },
+  medium: { color: "#7ef0ff", size: 1.0 },
+  small: { color: "#b9d3ff", size: 0.78 },
+} as const;
+
+function BaseMarkers({ spin }: { spin: MutableRefObject<Spin> }) {
+  const camera = useThree((state) => state.camera);
+  const size = useThree((state) => state.size);
+  const data = useMemo(
+    () =>
+      LAUNCH_BASES.map((base) => {
+        const p = latLonToVec(base.lat, base.lon, 1.004);
+        const position = new THREE.Vector3(p.x, p.y, p.z);
+        const style = TIER_STYLE[base.cadenceTier];
+        return {
+          id: base.id,
+          position,
+          unit: position.clone().normalize(),
+          quaternion: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), position.clone().normalize()),
+          color: new THREE.Color(style.color),
+          size: style.size,
+        };
+      }),
+    [],
+  );
+  const meshes = useMemo(() => {
+    const material = () => new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+    const cores = new THREE.InstancedMesh(new THREE.CircleGeometry(0.0072, 18), material(), data.length);
+    const rings = new THREE.InstancedMesh(new THREE.RingGeometry(0.0105, 0.0135, 32), material(), data.length);
+    const pick = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 48), material());
+    data.forEach((item, index) => {
+      cores.setColorAt(index, item.color);
+      rings.setColorAt(index, item.color);
+    });
+    for (const mesh of [cores, rings, pick]) mesh.frustumCulled = false;
+    pick.visible = false;
+    return { cores, rings, pick };
+  }, [data]);
+  useEffect(
+    () => () => {
+      for (const mesh of [meshes.cores, meshes.rings, meshes.pick]) {
+        mesh.geometry.dispose();
+        (mesh.material as THREE.Material).dispose();
+      }
+      meshes.cores.dispose();
+      meshes.rings.dispose();
+      baseScreen.clear();
+    },
+    [meshes],
+  );
+  const tmp = useMemo(() => ({ m: new THREE.Matrix4(), s: new THREE.Vector3(), v: new THREE.Vector3(), cam: new THREE.Vector3() }), []);
+  const lastProject = useRef(0);
+  useFrame(({ clock }) => {
+    const w = modeUniform.value.z;
+    const on = w > 0.02;
+    meshes.cores.visible = on;
+    meshes.rings.visible = on;
+    if (!on) {
+      meshes.pick.visible = false;
+      if (baseScreen.size) baseScreen.clear();
+      return;
+    }
+    (meshes.cores.material as THREE.MeshBasicMaterial).opacity = w;
+    (meshes.rings.material as THREE.MeshBasicMaterial).opacity = w * 0.8;
+    const state = spin.current;
+    const zoom = Math.max(0.55, Math.min(1.9, state.dist / Math.max(1, state.baseDist || 3.5)));
+    const t = clock.elapsedTime;
+    const selected = getGlobePrefs().base;
+    data.forEach((item, index) => {
+      const pulse = 1 + 0.18 * Math.sin(t * 2.2 + index * 1.3);
+      tmp.s.setScalar(item.size * zoom);
+      tmp.m.compose(item.position, item.quaternion, tmp.s);
+      meshes.cores.setMatrixAt(index, tmp.m);
+      tmp.s.setScalar(item.size * zoom * pulse);
+      tmp.m.compose(item.position, item.quaternion, tmp.s);
+      meshes.rings.setMatrixAt(index, tmp.m);
+      if (item.id === selected) {
+        const phase = (t * 0.9) % 1;
+        meshes.pick.visible = true;
+        meshes.pick.position.copy(item.position);
+        meshes.pick.quaternion.copy(item.quaternion);
+        meshes.pick.scale.setScalar((0.016 + phase * 0.03) * zoom * item.size);
+        (meshes.pick.material as THREE.MeshBasicMaterial).color.copy(item.color);
+        (meshes.pick.material as THREE.MeshBasicMaterial).opacity = (1 - phase) * w;
+      }
+    });
+    if (!selected || !data.some((item) => item.id === selected)) meshes.pick.visible = false;
+    meshes.cores.instanceMatrix.needsUpdate = true;
+    meshes.rings.instanceMatrix.needsUpdate = true;
+    // Screen positions for tap hit-testing (a few times a second is plenty).
+    const now = Date.now();
+    if (now - lastProject.current > 80 && getGlobePrefs().mode === "bases") {
+      lastProject.current = now;
+      camera.updateMatrixWorld();
+      const dist = camera.position.length();
+      tmp.cam.copy(camera.position).divideScalar(Math.max(1e-6, dist));
+      const horizon = 1 / Math.max(1.0001, dist);
+      for (const item of data) {
+        const front = item.unit.dot(tmp.cam) > horizon + 0.02;
+        tmp.v.copy(item.position).project(camera);
+        baseScreen.set(item.id, { x: (tmp.v.x * 0.5 + 0.5) * size.width, y: (-tmp.v.y * 0.5 + 0.5) * size.height, on: front });
+      }
+    }
+  });
+  return (
+    <group>
+      <primitive object={meshes.rings} />
+      <primitive object={meshes.cores} />
+      <primitive object={meshes.pick} />
+    </group>
+  );
+}
+
 export function GlobeScene({
   launches,
   selectedId,
@@ -1166,6 +1331,7 @@ export function GlobeScene({
   reduce,
   replayLaunch = null,
   sites = [],
+  baseId = null,
 }: {
   launches: LaunchSummary[];
   selectedId: string | null;
@@ -1175,6 +1341,8 @@ export function GlobeScene({
   replayLaunch?: LaunchSummary | null;
   /** Launches whose pads get pulsing live markers. */
   sites?: LaunchSummary[];
+  /** Selected launch base (Launch Bases mode): the camera flies to it. */
+  baseId?: string | null;
 }) {
   const tracks = useMemo(() => {
     const upcoming = launches
@@ -1194,10 +1362,12 @@ export function GlobeScene({
     }));
   }, [launches, selectedId]);
   const focus = useMemo(() => {
+    const base = baseId ? LAUNCH_BASES.find((item) => item.id === baseId) : null;
+    if (base) return { lat: base.lat, lon: base.lon };
     const launch = focusId ? launches.find((item) => item.id === focusId) ?? (replayLaunch?.id === focusId ? replayLaunch : null) : null;
     if (!launch) return null;
     return { lat: launch.pad.latitude, lon: launch.pad.longitude };
-  }, [launches, focusId, replayLaunch]);
+  }, [launches, focusId, replayLaunch, baseId]);
   return (
     <>
       <Sky spin={spin} />
@@ -1205,6 +1375,7 @@ export function GlobeScene({
       <Atmosphere />
       <Markers launches={launches} spin={spin} />
       <LiveSites sites={sites} spin={spin} />
+      <BaseMarkers spin={spin} />
       <Orbits />
       {tracks.map((track) => (
         <Trail key={track.id} points={track.points} color={track.color} animate={!reduce && track.id === (selectedId ?? tracks[0]?.id)} />

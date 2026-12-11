@@ -1,8 +1,10 @@
 import { Canvas } from "@react-three/fiber";
 import { type LaunchSummary } from "@starglobe/data";
-import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AccessibilityInfo, PanResponder, Platform, StyleSheet, View, type GestureResponderEvent } from "react-native";
+import { Component, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { AccessibilityInfo, Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
 import { RoundButton } from "../hud";
+import { Glass, Icon, tap } from "../ui";
+import { getGlobePrefs, hitBase, setGlobeMode, setGridLayer, subscribeGlobePrefs, type GlobeMode } from "./globe-prefs";
 import { FallbackGlobe } from "./fallback-globe";
 import { BASE_PITCH, GlobeScene, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
 
@@ -31,6 +33,7 @@ export function GlobeView({
   zoomTop,
   sites,
   onSimulate,
+  onBaseTap,
 }: {
   launches: LaunchSummary[];
   selectedId: string | null;
@@ -46,7 +49,23 @@ export function GlobeView({
   sites?: LaunchSummary[];
   /** Start a simulated live launch (demo). */
   onSimulate?: () => void;
+  /** A tap on a launch-base marker in Launch Bases mode. */
+  onBaseTap?: (id: string) => void;
 }) {
+  const prefs = useSyncExternalStore(subscribeGlobePrefs, getGlobePrefs, getGlobePrefs);
+  const baseTapRef = useRef(onBaseTap);
+  baseTapRef.current = onBaseTap;
+  // Tiny label that names the globe mode for a moment after it changes.
+  const modeLabel = useRef(new Animated.Value(0)).current;
+  const firstMode = useRef(true);
+  useEffect(() => {
+    if (firstMode.current) {
+      firstMode.current = false;
+      return;
+    }
+    modeLabel.setValue(1);
+    Animated.sequence([Animated.delay(1300), Animated.timing(modeLabel, { toValue: 0, duration: 400, useNativeDriver: true })]).start();
+  }, [prefs.mode, modeLabel]);
   const [clouds, setClouds] = useState(cloudLayerOn);
   const tapRef = useRef(onTap);
   tapRef.current = onTap;
@@ -147,7 +166,11 @@ export function GlobeView({
         end(event);
         const quick = Date.now() - touchStart.current < 450 && Math.hypot(gesture.dx, gesture.dy) < 10;
         touchStart.current = 0;
-        if (quick) tapRef.current?.();
+        if (quick) {
+          const id = hitBase(gesture.x0, gesture.y0);
+          if (id && baseTapRef.current) baseTapRef.current(id);
+          else tapRef.current?.();
+        }
       },
       onPanResponderTerminate: (event) => {
         touchStart.current = 0;
@@ -169,7 +192,7 @@ export function GlobeView({
             gl.setClearColor("#03060c");
           }}
         >
-          <GlobeScene launches={tracked} selectedId={selectedId} focusId={focusId} spin={spin} reduce={reduce} replayLaunch={watching && !reduce ? selected : null} sites={sites} />
+          <GlobeScene launches={tracked} selectedId={selectedId} focusId={focusId} spin={spin} reduce={reduce} replayLaunch={watching && !reduce ? selected : null} sites={sites} baseId={prefs.mode === "bases" ? prefs.base : null} />
         </Canvas>
         <View style={StyleSheet.absoluteFill} {...responder.panHandlers} />
         <View style={[styles.zoom, { top: zoomTop }]} pointerEvents="box-none">
@@ -184,6 +207,38 @@ export function GlobeView({
               setClouds(!clouds);
             }}
           />
+          <RoundButton
+            icon={prefs.grid ? "grid" : "grid-outline"}
+            label={prefs.grid ? "Hide latitude and longitude grid" : "Show latitude and longitude grid"}
+            color={prefs.grid ? undefined : "rgba(143,227,255,0.55)"}
+            onPress={() => setGridLayer(!prefs.grid)}
+          />
+          <View>
+            <Glass style={styles.modes} intensity={40}>
+              {MODES.map((mode) => {
+                const active = prefs.mode === mode.id;
+                return (
+                  <Pressable
+                    key={mode.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${mode.label} globe`}
+                    accessibilityState={{ selected: active }}
+                    hitSlop={3}
+                    onPress={() => {
+                      tap("select");
+                      setGlobeMode(mode.id);
+                    }}
+                    style={[styles.mode, active && { borderColor: mode.ring, backgroundColor: mode.fill }]}
+                  >
+                    <Icon name={mode.icon} size={18} color={active ? mode.ring : "rgba(185,211,226,0.75)"} />
+                  </Pressable>
+                );
+              })}
+            </Glass>
+            <Animated.View pointerEvents="none" style={[styles.modeTag, { opacity: modeLabel }]}>
+              <Text style={[styles.modeTagText, { color: MODES.find((mode) => mode.id === prefs.mode)?.ring }]}>{MODES.find((mode) => mode.id === prefs.mode)?.label.toUpperCase()}</Text>
+            </Animated.View>
+          </View>
           {onSimulate ? <RoundButton icon="rocket-outline" label="Simulate live launch" color="#ffc78a" onPress={onSimulate} /> : null}
         </View>
       </View>
@@ -191,7 +246,17 @@ export function GlobeView({
   );
 }
 
+const MODES: { id: GlobeMode; label: string; icon: string; ring: string; fill: string }[] = [
+  { id: "realistic", label: "Realistic", icon: "earth", ring: "#8fe3ff", fill: "rgba(143,227,255,0.16)" },
+  { id: "holographic", label: "Holographic 3D", icon: "planet-outline", ring: "#5ff6ff", fill: "rgba(60,240,255,0.16)" },
+  { id: "bases", label: "Launch bases", icon: "location-outline", ring: "#ffc857", fill: "rgba(255,200,87,0.16)" },
+];
+
 const styles = StyleSheet.create({
+  modes: { width: 40, borderRadius: 20, paddingVertical: 3, alignItems: "center", gap: 2, borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(126,240,255,0.4)" },
+  mode: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: "transparent" },
+  modeTag: { position: "absolute", left: 48, top: 40, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10, backgroundColor: "rgba(3,6,12,0.72)" },
+  modeTagText: { fontSize: 11, fontWeight: "800", letterSpacing: 1.6 },
   stage: { overflow: "hidden", backgroundColor: "#03060c" },
   zoom: { position: "absolute", left: 14, gap: 8 },
   zoomButton: {

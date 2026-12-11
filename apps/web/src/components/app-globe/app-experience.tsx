@@ -7,9 +7,11 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./hub-panels";
 import { LaunchDetailView, LaunchesPanel } from "./launch-panels";
 import { LiveHud } from "./live-hud";
+import { BaseCard } from "./base-card";
+import { getGlobePrefs, setSelectedBase, subscribeGlobePrefs } from "./globe-prefs";
 import { armReplay, getReplaySnapshot, replayClock, seekReplay, stopReplay, subscribeReplay, type ReplaySpeed } from "./replay-clock";
 
-export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/6ddafda0-5ebc-40f3-b701-2cb5ed050a35";
+export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/40646335-8f19-4702-9ebe-39258393b43b";
 
 const GlobeStage = dynamic(() => import("./globe-stage"), {
   ssr: false,
@@ -215,6 +217,7 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
   // Live Launch mode: a real launch inside T-60 s .. T+10 min, or a simulated demo.
   const [live, setLive] = useState<{ launch: LaunchSummary; sim: boolean } | null>(null);
   const dismissed = useRef(new Set<string>());
+  const globePrefs = useSyncExternalStore(subscribeGlobePrefs, getGlobePrefs, getGlobePrefs);
   const reduce = useReducedMotion();
 
   useEffect(() => {
@@ -318,7 +321,11 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
     <main className="fixed inset-0 overflow-hidden bg-ink" data-ui="app-home">
       <h1 className="sr-only">StarGlobe, live SpaceX launch globe</h1>
       <GlobeStage sites={siteLaunches} launches={globeLaunches} selectedId={activeId} focusId={selectedId} reduce={reduce} replayLaunch={live?.launch ?? preview}
-        onTap={() => (live ? stopLive() : preview ? stopPath() : tab ? setTab(null) : undefined)}
+        onTap={() => (live ? stopLive() : preview ? stopPath() : tab ? setTab(null) : globePrefs.mode === "bases" && globePrefs.base ? setSelectedBase(null) : undefined)}
+        onBaseTap={(id) => {
+          setTab(null);
+          setSelectedBase(id);
+        }}
         onSimulate={() => {
           const target = nextLaunch ?? globeLaunches[0];
           if (target) startLive(target, true);
@@ -328,6 +335,7 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
         STARGLOBE
       </Link>
       {live ? <LiveHud launch={live.launch} sim={live.sim} onClose={stopLive} /> : <CountdownPill launch={nextLaunch} onOpen={() => setTab("next")} />}
+      {globePrefs.mode === "bases" && !live && !preview && !tab ? <BaseCard baseId={globePrefs.base} /> : null}
       {preview && !tab && !live ? <PreviewHud launch={preview} onClose={stopPath} /> : null}
 
       <section
