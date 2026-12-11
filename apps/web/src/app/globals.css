@@ -168,3 +168,22 @@ a {
     opacity: 0;
   }
 }
+
+/* Live Launch mode: milestone pop and celebration banner. */
+@keyframes live-pop {
+  0% { transform: scale(1.18); opacity: 0.4; }
+  60% { transform: scale(0.98); opacity: 1; }
+  100% { transform: scale(1); }
+}
+.live-pop { display: inline-block; animation: live-pop 420ms ease-out; }
+@keyframes live-banner {
+  0% { transform: scale(0.8); opacity: 0; }
+  12% { transform: scale(1.04); opacity: 1; }
+  20% { transform: scale(1); }
+  85% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.live-banner { animation: live-banner 3.4s ease-out forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .live-pop, .live-banner { animation: none; }
+}

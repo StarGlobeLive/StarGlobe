@@ -273,7 +273,7 @@ export function GlidePanel({
   );
 }
 
-export function NextPanel({ launch, onWatch, onShow }: { launch: LaunchSummary | null; onWatch: () => void; onShow: () => void }) {
+export function NextPanel({ launch, onWatch, onShow, onSimulate }: { launch: LaunchSummary | null; onWatch: () => void; onShow: () => void; onSimulate?: () => void }) {
   const now = useNow();
   if (!launch) {
     return <Text style={T.sub}>No upcoming launch is listed right now.</Text>;
@@ -293,6 +293,16 @@ export function NextPanel({ launch, onWatch, onShow }: { launch: LaunchSummary |
           <Text style={styles.actionText}>Show on globe</Text>
         </Pressable>
       </View>
+      {onSimulate ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => { tap("medium"); onSimulate(); }}
+          style={[styles.action, styles.simAction]}
+        >
+          <Icon name="rocket" size={16} color="#ffd9b0" />
+          <Text style={[styles.actionText, { color: "#ffd9b0" }]}>Simulate live launch</Text>
+        </Pressable>
+      ) : null}
       <Group style={{ marginTop: 14 }}>
         <Row title="Pad" subtitle={`${launch.pad.name}${launch.pad.locationName ? ` · ${launch.pad.locationName}` : ""}`} chevron={false} />
         <Row title="Rocket" subtitle={launch.vehicle.fullName || launch.vehicle.name} chevron={false} />
@@ -372,6 +382,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: "row", gap: 10, marginTop: 16 },
   action: { flex: 1, flexDirection: "row", gap: 6, justifyContent: "center", alignItems: "center", borderRadius: 14, borderWidth: 1, borderColor: "rgba(126,240,255,0.45)", minHeight: 46, paddingHorizontal: 10 },
   actionOn: { backgroundColor: C.cyan, borderColor: C.cyan },
+  simAction: { flex: 0, marginTop: 10, borderColor: "rgba(255,180,110,0.55)", backgroundColor: "rgba(255,120,60,0.12)" },
   actionText: { color: C.cyan, fontSize: 15, fontWeight: "600" },
   actionTextOn: { color: "#03060c", fontSize: 15, fontWeight: "700" },
   takeKicker: { color: C.warm, fontSize: 11, letterSpacing: 1.8, marginTop: 18, marginBottom: 4 },

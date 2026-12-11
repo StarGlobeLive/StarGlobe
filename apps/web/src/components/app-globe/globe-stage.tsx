@@ -14,6 +14,7 @@ export default function GlobeStage({
   replayLaunch = null,
   onTap,
   sites,
+  onSimulate,
 }: {
   launches: LaunchSummary[];
   selectedId: string | null;
@@ -23,6 +24,8 @@ export default function GlobeStage({
   /** A short tap on the globe (not a drag or pinch). */
   onTap?: () => void;
   sites?: LaunchSummary[];
+  /** Start a simulated live launch (demo). */
+  onSimulate?: () => void;
 }) {
   const tapInfo = useRef({ t: 0, x: 0, y: 0, multi: false });
   const [clouds, setClouds] = useState(cloudLayerOn);
@@ -133,6 +136,22 @@ export default function GlobeStage({
             <path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.1 4.5 4.5 0 0 0 7 18z" />
           </svg>
         </button>
+        {onSimulate ? (
+          <button
+            type="button"
+            aria-label="Simulate live launch"
+            title="Simulate live launch"
+            onClick={onSimulate}
+            className="grid h-9 w-9 place-items-center rounded-full border border-warm/60 bg-ink/70 text-warm backdrop-blur hover:bg-ink"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden>
+              <path d="M12 2.5c3 2.4 4.5 5.8 4.5 9.5v4h-9v-4c0-3.7 1.5-7.1 4.5-9.5z" />
+              <path d="M7.5 13l-2.5 3v2.5l2.5-1.5M16.5 13l2.5 3v2.5l-2.5-1.5" />
+              <circle cx="12" cy="9.5" r="1.6" />
+              <path d="M10.5 19.5c.4 1.2.9 2 1.5 2.5.6-.5 1.1-1.3 1.5-2.5" />
+            </svg>
+          </button>
+        ) : null}
       </div>
     </div>
   );

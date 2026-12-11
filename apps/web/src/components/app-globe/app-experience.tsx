@@ -1,14 +1,15 @@
 "use client";
 
-import { countdownParts, formatReplayClock, formatWhen, isUpcoming, missionShortName, pad2, replayCaption, replayProfileFor, tickerInfo, type LaunchSummary } from "@starglobe/data";
+import { countdownParts, formatReplayClock, formatWhen, isUpcoming, pickLiveLaunch, missionShortName, pad2, replayCaption, replayProfileFor, tickerInfo, type LaunchSummary } from "@starglobe/data";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./hub-panels";
 import { LaunchDetailView, LaunchesPanel } from "./launch-panels";
+import { LiveHud } from "./live-hud";
 import { armReplay, getReplaySnapshot, replayClock, seekReplay, stopReplay, subscribeReplay, type ReplaySpeed } from "./replay-clock";
 
-export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/19a15025-ca05-4512-aa96-23a5f01e4fb6";
+export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/6ddafda0-5ebc-40f3-b701-2cb5ed050a35";
 
 const GlobeStage = dynamic(() => import("./globe-stage"), {
   ssr: false,
@@ -211,6 +212,9 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<LaunchSummary | null>(null);
   const [preview, setPreview] = useState<LaunchSummary | null>(null);
+  // Live Launch mode: a real launch inside T-60 s .. T+10 min, or a simulated demo.
+  const [live, setLive] = useState<{ launch: LaunchSummary; sim: boolean } | null>(null);
+  const dismissed = useRef(new Set<string>());
   const reduce = useReducedMotion();
 
   useEffect(() => {
@@ -246,22 +250,49 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
       launches.find((launch) => launch.id === selectedId) ??
       world.find((launch) => launch.id === selectedId) ??
       (detail?.id === selectedId ? detail : undefined) ??
-      (preview?.id === selectedId ? preview : undefined);
+      (preview?.id === selectedId ? preview : undefined) ??
+      (live?.launch.id === selectedId ? live.launch : undefined);
     const starship = pool.find((launch) => launch.vehicle.family === "starship");
     for (const launch of [nextLaunch, starship, selected]) {
       if (launch && !next.some((item) => item.id === launch.id)) next.unshift(launch);
     }
     return next.slice(0, 6);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nextLaunch, launches, selectedId, upcoming, world, preview]);
+  }, [nextLaunch, launches, selectedId, upcoming, world, preview, live]);
   const activeId = selectedId ?? nextLaunch?.id ?? globeLaunches[0]?.id ?? null;
-  const toggle = (id: TabId) => setTab((current) => (current === id ? null : id));
+  const stopLive = () => {
+    if (live && !live.sim) dismissed.current.add(live.launch.id);
+    setLive(null);
+  };
+  const startLive = (launch: LaunchSummary, sim: boolean) => {
+    setPreview(null);
+    setSelectedId(launch.id);
+    setTab(null);
+    setLive({ launch, sim });
+  };
+  // Auto-enter Live Launch mode when the soonest precise-time launch reaches T-60 s (until dismissed).
+  useEffect(() => {
+    const check = () => {
+      if (live && !live.sim) return;
+      const found = pickLiveLaunch([...seen.current.values()], Date.now(), dismissed.current);
+      if (found) startLive(found, false);
+    };
+    check();
+    const timer = setInterval(check, 2000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live]);
+  const toggle = (id: TabId) => {
+    if (live) stopLive();
+    setTab((current) => (current === id ? null : id));
+  };
   const show = (launch: LaunchSummary) => {
     setSelectedId(launch.id);
     setTab(null);
   };
   // Upcoming: "Preview flight path" (planned track drawn progressively). Flown: "Watch replay".
   const startPath = (launch: LaunchSummary) => {
+    if (live) stopLive();
     setSelectedId(launch.id);
     setPreview(launch);
     setTab(null);
@@ -286,12 +317,18 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
   return (
     <main className="fixed inset-0 overflow-hidden bg-ink" data-ui="app-home">
       <h1 className="sr-only">StarGlobe, live SpaceX launch globe</h1>
-      <GlobeStage sites={siteLaunches} launches={globeLaunches} selectedId={activeId} focusId={selectedId} reduce={reduce} replayLaunch={preview} onTap={() => (preview ? stopPath() : tab ? setTab(null) : undefined)} />
+      <GlobeStage sites={siteLaunches} launches={globeLaunches} selectedId={activeId} focusId={selectedId} reduce={reduce} replayLaunch={live?.launch ?? preview}
+        onTap={() => (live ? stopLive() : preview ? stopPath() : tab ? setTab(null) : undefined)}
+        onSimulate={() => {
+          const target = nextLaunch ?? globeLaunches[0];
+          if (target) startLive(target, true);
+        }}
+      />
       <Link href="/" className="absolute left-3 top-3 z-30 font-mono text-[10px] tracking-[0.32em] text-cyan/80 md:left-5">
         STARGLOBE
       </Link>
-      <CountdownPill launch={nextLaunch} onOpen={() => setTab("next")} />
-      {preview && !tab ? <PreviewHud launch={preview} onClose={stopPath} /> : null}
+      {live ? <LiveHud launch={live.launch} sim={live.sim} onClose={stopLive} /> : <CountdownPill launch={nextLaunch} onOpen={() => setTab("next")} />}
+      {preview && !tab && !live ? <PreviewHud launch={preview} onClose={stopPath} /> : null}
 
       <section
         aria-label={tab ? TITLES[tab] : "Panel"}
@@ -328,6 +365,13 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
                     Show on globe
                   </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => startLive(nextLaunch, true)}
+                  className="rounded-full border border-warm/55 bg-[rgba(255,120,60,0.12)] px-3 py-2 text-sm font-medium text-warm hover:bg-[rgba(255,120,60,0.2)]"
+                >
+                  🚀 Simulate live launch
+                </button>
                 <Link href={`/launches/${nextLaunch.slug}`} className="py-1 text-center text-sm text-cyan">
                   Mission file →
                 </Link>

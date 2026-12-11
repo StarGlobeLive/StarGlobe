@@ -1,4 +1,4 @@
-import { isUpcoming, type LaunchSummary } from "@starglobe/data";
+import { isUpcoming, pickLiveLaunch, type LaunchSummary } from "@starglobe/data";
 import { fallbackUpcoming } from "@starglobe/data/fallback";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -7,6 +7,7 @@ import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { CountdownPill, GlassTabBar, GlidePanel, NextPanel, RoundButton, TAB_BAR_HEIGHT, useNow, type TabId } from "./src/hud";
 import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./src/hub-panels";
 import { PreviewSheet } from "./src/preview-sheet";
+import { LiveHud } from "./src/live-hud";
 import { Push } from "./src/ui";
 import { getInsets } from "./src/insets";
 import { AlertsPanel } from "./src/alerts-panel";
@@ -44,6 +45,7 @@ type GlobeSlotProps = {
   onTap: () => void;
   zoomTop: number;
   sites: LaunchSummary[];
+  onSimulate?: () => void;
 };
 
 function GlobeSlot(props: GlobeSlotProps) {
@@ -59,6 +61,9 @@ export default function App() {
   const [world, setWorld] = useState<LaunchSummary[]>([]);
   const [detail, setDetail] = useState<LaunchSummary | null>(null);
   const [preview, setPreview] = useState<LaunchSummary | null>(null);
+  // Live Launch mode: a real launch inside T-60 s .. T+10 min, or a simulated demo.
+  const [live, setLive] = useState<{ launch: LaunchSummary; sim: boolean } | null>(null);
+  const dismissed = useRef(new Set<string>());
   const { width, height } = useWindowDimensions();
   const insets = getInsets();
 
@@ -120,13 +125,13 @@ export default function App() {
   const globeLaunches = useMemo(() => {
     const pool = upcoming.length ? upcoming : safeLaunches.slice(0, 6);
     const next = pool.slice(0, 5);
-    const selected = safeLaunches.find((launch) => launch.id === selectedId) ?? world.find((launch) => launch.id === selectedId) ?? (preview?.id === selectedId ? preview : undefined);
+    const selected = safeLaunches.find((launch) => launch.id === selectedId) ?? world.find((launch) => launch.id === selectedId) ?? (preview?.id === selectedId ? preview : undefined) ?? (live?.launch.id === selectedId ? live.launch : undefined);
     const starship = pool.find((launch) => launch.vehicle.family === "starship");
     for (const launch of [nextLaunch, starship, selected]) {
       if (launch && !next.some((item) => item.id === launch.id)) next.unshift(launch);
     }
     return next.slice(0, 6);
-  }, [nextLaunch, safeLaunches, selectedId, upcoming, world, preview]);
+  }, [nextLaunch, safeLaunches, selectedId, upcoming, world, preview, live]);
   // Pads with an upcoming launch (pulsing markers), from the world feed.
   const siteLaunches = useMemo(() => {
     const now = Date.now();
@@ -138,11 +143,35 @@ export default function App() {
   const tabBottom = Math.max(insets.bottom, 10);
   const panelBottom = tabBottom + TAB_BAR_HEIGHT + 10;
   const panelHeight = Math.round(Math.min(height * 0.6, height - insets.top - panelBottom - 50));
+  const stopLive = () => {
+    if (live && !live.sim) dismissed.current.add(live.launch.id);
+    setLive(null);
+  };
+  const startLive = (launch: LaunchSummary, sim: boolean) => {
+    setPreview(null);
+    setSelectedId(launch.id);
+    setTab(null);
+    setLive({ launch, sim });
+  };
+  // Auto-enter Live Launch mode when the soonest precise-time launch reaches T-60 s (until dismissed).
+  useEffect(() => {
+    const check = () => {
+      if (live && !live.sim) return;
+      const found = pickLiveLaunch([...seen.current.values()], Date.now(), dismissed.current);
+      if (found) startLive(found, false);
+    };
+    check();
+    const timer = setInterval(check, 2000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live]);
   const toggle = (next: TabId) => {
     setPreview(null);
+    if (live) stopLive();
     setTab((current) => (current === next ? null : next));
   };
   const startPreview = (launch: LaunchSummary) => {
+    if (live) stopLive();
     setSelectedId(launch.id);
     setPreview(launch);
     setTab(null);
@@ -160,9 +189,14 @@ export default function App() {
           height={height}
           topInset={insets.top}
           bottomInset={panelBottom + 4}
-          watching={preview !== null}
+          watching={preview !== null || live !== null}
+          onSimulate={() => {
+            const target = nextLaunch ?? globeLaunches[0];
+            if (target) startLive(target, true);
+          }}
           onTap={() => {
-            if (preview) setPreview(null);
+            if (live) stopLive();
+            else if (preview) setPreview(null);
             else if (tab) setTab(null);
           }}
           zoomTop={insets.top + 56}
@@ -172,11 +206,12 @@ export default function App() {
       <Text pointerEvents="none" style={[styles.legal, { bottom: tabBottom + TAB_BAR_HEIGHT + 4 }]}>
         STARGLOBE · Unofficial fan project, not affiliated with SpaceX
       </Text>
-      <CountdownPill launch={nextLaunch} top={insets.top} onPress={() => { setPreview(null); setTab("next"); }} />
+      {live ? null : <CountdownPill launch={nextLaunch} top={insets.top} onPress={() => { setPreview(null); setTab("next"); }} />}
       <View style={[styles.bell, { top: insets.top + 6 }]} pointerEvents="box-none">
         <RoundButton icon={tab === "alerts" ? "notifications" : "notifications-outline"} label="Alerts" onPress={() => toggle("alerts")} />
       </View>
-      {preview ? <PreviewSheet launch={preview} bottom={panelBottom} reduce={false} onClose={() => setPreview(null)} /> : null}
+      {live ? <LiveHud launch={live.launch} sim={live.sim} api={API} top={insets.top} bottom={panelBottom} onClose={stopLive} /> : null}
+      {preview && !live ? <PreviewSheet launch={preview} bottom={panelBottom} reduce={false} onClose={() => setPreview(null)} /> : null}
       <GlidePanel active={tab} height={panelHeight} bottom={panelBottom} titles={TITLES} onClose={() => setTab(null)}>
         {(shown) => {
           if (shown === "next") {
@@ -189,6 +224,9 @@ export default function App() {
                 }}
                 onWatch={() => {
                   if (nextLaunch) startPreview(nextLaunch);
+                }}
+                onSimulate={() => {
+                  if (nextLaunch) startLive(nextLaunch, true);
                 }}
               />
             );

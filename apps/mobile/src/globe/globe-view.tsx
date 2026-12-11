@@ -30,6 +30,7 @@ export function GlobeView({
   onTap,
   zoomTop,
   sites,
+  onSimulate,
 }: {
   launches: LaunchSummary[];
   selectedId: string | null;
@@ -43,6 +44,8 @@ export function GlobeView({
   onTap?: () => void;
   zoomTop: number;
   sites?: LaunchSummary[];
+  /** Start a simulated live launch (demo). */
+  onSimulate?: () => void;
 }) {
   const [clouds, setClouds] = useState(cloudLayerOn);
   const tapRef = useRef(onTap);
@@ -181,6 +184,7 @@ export function GlobeView({
               setClouds(!clouds);
             }}
           />
+          {onSimulate ? <RoundButton icon="rocket-outline" label="Simulate live launch" color="#ffc78a" onPress={onSimulate} /> : null}
         </View>
       </View>
     </GlobeBoundary>

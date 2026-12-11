@@ -457,3 +457,29 @@ export const trailFragment = /* glsl */ `
     gl_FragColor = vec4(uColor, alpha);
   }
 `;
+
+/** Celebration sparks: soft round additive points; aColor.a carries the fade. */
+export const sparkVertex = /* glsl */ `
+  attribute vec4 aColor;
+  uniform float uScale;
+  varying vec4 vColor;
+  void main() {
+    vColor = aColor;
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    gl_PointSize = uScale * (0.35 + 0.65 * aColor.a);
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+export const sparkFragment = /* glsl */ `
+  precision highp float;
+  varying vec4 vColor;
+  void main() {
+    vec2 c = gl_PointCoord - 0.5;
+    float d = length(c);
+    float a = smoothstep(0.5, 0.0, d);
+    a *= a;
+    if (vColor.a * a < 0.01) discard;
+    gl_FragColor = vec4(vColor.rgb * (a * vColor.a), 1.0);
+  }
+`;

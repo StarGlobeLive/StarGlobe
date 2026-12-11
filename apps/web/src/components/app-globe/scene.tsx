@@ -4,8 +4,10 @@ import {
   boosterProgress,
   clusterSites,
   replayProfileFor,
+  liveMilestones,
   sampleReplay,
   shortSiteName,
+  simRate,
   trackPointAt,
   vehicleHue,
   type LaunchSummary,
@@ -15,10 +17,10 @@ import { publishReplay, replayClock } from "./replay-clock";
 import { GeoLabels } from "./glyph-labels";
 import { moonDir, sunDir, updateSun } from "./sun";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { useEffect, useMemo, useRef, type MutableRefObject, type RefObject } from "react";
 import * as THREE from "three";
 import { decimateTrack, latLonToVec, lerpAngle, viewAngles } from "./math";
-import { atmosFragment, atmosVertex, billVertex, cloudFragment, cloudVertex, earthFragment, earthVertex, moonFragment, skyFragment, skyVertex, ghostFragment, starFragment, starVertex, sunGlowFragment, trailFragment, trailVertex } from "./shaders";
+import { atmosFragment, atmosVertex, billVertex, cloudFragment, cloudVertex, earthFragment, earthVertex, moonFragment, skyFragment, skyVertex, ghostFragment, starFragment, starVertex, sparkFragment, sparkVertex, sunGlowFragment, trailFragment, trailVertex } from "./shaders";
 
 const ALT = 4.6;
 const earthAsset = "/textures/earth.jpg";
@@ -500,13 +502,75 @@ function liftVec(lat: number, lon: number, altKm: number) {
   return new THREE.Vector3(point.x, point.y, point.z);
 }
 
+const UP = new THREE.Vector3(0, 1, 0);
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const SPARKS_PER_BURST = 80;
+const BURSTS = 3;
+
+type Burst = { start: number; life: number; center: THREE.Vector3; dirs: Float32Array; tint: Float32Array; reach: number; halo: number };
+
+function boosterArc(sep: { lat: number; lon: number; altKm: number }, land: { lat: number; lon: number }, p: number) {
+  const lift = sep.altKm * ((1 - p) + 0.45 * Math.sin(Math.PI * p));
+  return liftVec(sep.lat + (land.lat - sep.lat) * p, sep.lon + (land.lon - sep.lon) * p, Math.max(0, lift));
+}
+
+/** A light rocket: lower stage (body, fins, plume) and upper stage (interstage, body, nose, plume). Base sits at the origin, +Y up. */
+function useRocketParts(starship: boolean) {
+  return useMemo(() => {
+    const hull = new THREE.MeshPhongMaterial({ color: starship ? "#c9d2da" : "#f1f4f7", specular: "#ffffff", shininess: 70 });
+    const dark = new THREE.MeshPhongMaterial({ color: "#1b2129", specular: "#556070", shininess: 30 });
+    const flame = new THREE.MeshBasicMaterial({ color: "#ff9a3c", transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const core = new THREE.MeshBasicMaterial({ color: "#fff4d6", transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const body = new THREE.CylinderGeometry(0.06, 0.06, 1, 16, 1);
+    const nose = new THREE.ConeGeometry(0.06, 1, 16, 1);
+    const fin = new THREE.BoxGeometry(0.26, 0.12, 0.012);
+    const plume = new THREE.ConeGeometry(0.1, 1, 12, 1, true);
+    plume.rotateX(Math.PI);
+    plume.translate(0, -0.5, 0);
+    return { hull, dark, flame, core, body, nose, fin, plume };
+  }, [starship]);
+}
+
+type Parts = ReturnType<typeof useRocketParts>;
+
+function Plume({ parts, plumeRef, y = 0, width = 1 }: { parts: Parts; plumeRef: RefObject<THREE.Group | null>; y?: number; width?: number }) {
+  return (
+    <group ref={plumeRef} position={[0, y, 0]} visible={false}>
+      <mesh geometry={parts.plume} material={parts.flame} scale={[width, 0.55, width]} />
+      <mesh geometry={parts.plume} material={parts.core} scale={[width * 0.45, 0.28, width * 0.45]} />
+    </group>
+  );
+}
+
 function MobileReplay({ launch }: { launch: LaunchSummary }) {
   const profile = useMemo(() => replayProfileFor(launch), [launch]);
   const points = useMemo(() => approximateTrajectory(launch).points, [launch]);
+  const milestones = useMemo(() => liveMilestones(profile), [profile]);
+  const starship = profile.id.startsWith("starship");
+  const parts = useRocketParts(starship);
   const ship = useRef<THREE.Group>(null);
+  const lower = useRef<THREE.Group>(null);
+  const lowerPlume = useRef<THREE.Group>(null);
+  const upperPlume = useRef<THREE.Group>(null);
   const booster = useRef<THREE.Group>(null);
+  const boosterPlume = useRef<THREE.Group>(null);
+  const light = useRef<THREE.DirectionalLight>(null);
+  const padPulse = useRef<THREE.Mesh>(null);
+  const flash = useRef<THREE.Mesh>(null);
+  const shock = useRef<THREE.Mesh>(null);
+  const halos = useRef<(THREE.Mesh | null)[]>([]);
+  const camera = useThree((state) => state.camera);
+  const dpr = useThree((state) => state.viewport.dpr);
   const color = profile.accent === "red" ? "#ffb35c" : "#7ef0ff";
-  // Flight path drawn progressively behind the ship (same altitude model as the marker).
+  const ignite = useMemo(() => {
+    const ses = profile.events.find((event) => event.id === "ses" || event.id === "hot-staging");
+    const meco = profile.events.find((event) => event.id === "meco");
+    const seco = profile.events.find((event) => event.id === "seco");
+    return { upperOn: ses ? ses.tSec : profile.separationSec + 4, lowerOff: Math.min(meco ? meco.tSec : profile.separationSec, profile.separationSec), upperOff: seco ? seco.tSec : profile.durationSec };
+  }, [profile]);
+  const landingSec = milestones.find((item) => item.id === "landing")?.tSec ?? profile.boosterEndSec;
+  const orbitSec = milestones.find((item) => item.id === "orbit")?.tSec ?? profile.durationSec;
+  // Flight path (glowing contrail) drawn progressively behind the rocket.
   const path = useMemo(() => {
     const geometry = new THREE.BufferGeometry();
     const positions = new Float32Array(points.length * 3);
@@ -518,33 +582,109 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
     });
     geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     geometry.setDrawRange(0, 0);
-    return new THREE.Line(geometry, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false }));
+    return new THREE.Line(geometry, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
   }, [points, profile, color]);
-  useEffect(() => () => {
-    path.geometry.dispose();
-    (path.material as THREE.Material).dispose();
-  }, [path]);
-  // Planned landing zones: booster (pad/tower or offshore) and the ship's end of track.
-  const zones = useMemo(() => {
+  // Where things are: pad, separation point, booster landing zone, the ship's end of track.
+  const geo = useMemo(() => {
     const sep = trackPointAt(points, profile.separationSec);
+    sep.altKm = sampleReplay(profile, profile.separationSec).altKm;
     const back = profile.boosterReturn === "pad" || profile.boosterReturn === "catch" ? 1 : 0.4;
-    const boosterAt = { lat: sep.lat + (launch.pad.latitude - sep.lat) * back, lon: sep.lon + (launch.pad.longitude - sep.lon) * back };
+    const land = { lat: sep.lat + (launch.pad.latitude - sep.lat) * back, lon: sep.lon + (launch.pad.longitude - sep.lon) * back };
     const end = trackPointAt(points, profile.durationSec);
     const place = (lat: number, lon: number) => {
       const position = liftVec(lat, lon, 1.5);
-      const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), position.clone().normalize());
+      const quaternion = new THREE.Quaternion().setFromUnitVectors(Z_AXIS, position.clone().normalize());
       return { position, quaternion };
     };
-    return { booster: place(boosterAt.lat, boosterAt.lon), ship: place(end.lat, end.lon), shipLands: end.altKm < 5 };
+    const pad = place(launch.pad.latitude, launch.pad.longitude);
+    return { sep, land, pad, booster: place(land.lat, land.lon), ship: place(end.lat, end.lon), shipLands: end.altKm < 5 };
   }, [points, profile, launch.pad.latitude, launch.pad.longitude]);
+  // Amber booster return arc.
+  const arc = useMemo(() => {
+    const count = 48;
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i += 1) {
+      const v = boosterArc(geo.sep, geo.land, i / (count - 1));
+      positions.set([v.x, v.y, v.z], i * 3);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geometry.setDrawRange(0, 0);
+    const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: "#ffb547", transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+    line.visible = false;
+    return { line, count };
+  }, [geo]);
+  // Celebration sparks: one Points draw call shared by up to three bursts.
+  const sparks = useMemo(() => {
+    const total = SPARKS_PER_BURST * BURSTS;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(total * 3), 3));
+    geometry.setAttribute("aColor", new THREE.BufferAttribute(new Float32Array(total * 4), 4));
+    const material = new THREE.ShaderMaterial({
+      vertexShader: sparkVertex,
+      fragmentShader: sparkFragment,
+      uniforms: { uScale: { value: 9 } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    const object = new THREE.Points(geometry, material);
+    object.frustumCulled = false;
+    object.visible = false;
+    return object;
+  }, []);
+  const bursts = useRef<(Burst | null)[]>([null, null, null]);
+  const lastT = useRef<number | null>(null);
+  const flicker = useRef(0);
+  useEffect(() => () => {
+    [path, arc.line, sparks].forEach((object) => {
+      object.geometry.dispose();
+      (object.material as THREE.Material).dispose();
+    });
+    Object.values(parts).forEach((item) => (item as { dispose?: () => void }).dispose?.());
+  }, [path, arc, sparks, parts]);
+
+  const fire = (slot: number, center: THREE.Vector3, palette: "warm" | "gold", count: number, reach: number, now: number) => {
+    const normal = center.clone().normalize();
+    const dirs = new Float32Array(SPARKS_PER_BURST * 3);
+    const tint = new Float32Array(SPARKS_PER_BURST * 3);
+    const tmp = new THREE.Vector3();
+    for (let i = 0; i < SPARKS_PER_BURST; i += 1) {
+      if (i >= count) {
+        tint.set([0, 0, 0], i * 3);
+        continue;
+      }
+      tmp.set(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1).normalize();
+      tmp.addScaledVector(normal, 0.55).normalize().multiplyScalar(0.45 + Math.random() * 0.75);
+      dirs.set([tmp.x, tmp.y, tmp.z], i * 3);
+      const cyan = palette === "gold" && i % 3 === 0;
+      if (cyan) tint.set([0.55, 0.95, 1.0], i * 3);
+      else if (palette === "warm") tint.set([1.0, 0.62 + Math.random() * 0.25, 0.3], i * 3);
+      else tint.set([1.0, 0.82, 0.38], i * 3);
+    }
+    bursts.current[slot] = { start: now, life: palette === "warm" ? 1.8 : 2.6, center: center.clone(), dirs, tint, reach, halo: palette === "warm" ? 0.07 : 0.12 };
+  };
+
   const drawn = useRef(-1);
-  useFrame((_, delta) => {
+  const arcDrawn = useRef(-1);
+  const dir = useMemo(() => new THREE.Vector3(), []);
+  const quat = useMemo(() => new THREE.Quaternion(), []);
+  useFrame((state, delta) => {
     if (!replayClock.active) return;
-    if (replayClock.playing) {
-      replayClock.tSec = Math.min(profile.durationSec, replayClock.tSec + delta * replayClock.speed);
+    const now = state.clock.elapsedTime;
+    const live = replayClock.live;
+    replayClock.frameMs = Date.now();
+    if (live && !replayClock.sim) {
+      replayClock.tSec = Math.min(profile.durationSec, (Date.now() - replayClock.netMs) / 1000);
+      replayClock.playing = replayClock.tSec < profile.durationSec;
+    } else if (replayClock.playing) {
+      const rate = live && replayClock.auto ? simRate(replayClock.tSec, profile.durationSec) : replayClock.speed;
+      replayClock.tSec = Math.min(profile.durationSec, replayClock.tSec + Math.min(delta, 0.1) * rate);
       if (replayClock.tSec >= profile.durationSec) replayClock.playing = false;
     }
-    const sample = sampleReplay(profile, replayClock.tSec);
+    const t = replayClock.tSec;
+    const sample = sampleReplay(profile, t);
     publishReplay(sample);
     const shipPoint = trackPointAt(points, sample.tSec);
     replayClock.lat = shipPoint.lat;
@@ -556,50 +696,192 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
       drawn.current = count;
       path.geometry.setDrawRange(0, count);
     }
+    if (light.current) light.current.position.copy(sunDir).multiplyScalar(6);
+    const scale = 0.05 * Math.min(1.8, Math.max(0.85, camera.position.length() / 2.4));
+    flicker.current = 0.82 + Math.random() * 0.36;
     if (ship.current) {
       const pos = liftVec(shipPoint.lat, shipPoint.lon, sample.altKm);
       ship.current.position.copy(pos);
-      ship.current.rotation.z = sample.flip ? Math.PI : 0;
+      ship.current.scale.setScalar(scale);
+      const ahead = Math.max(3, Math.abs(sample.tSec) * 0.08);
+      const next = trackPointAt(points, sample.tSec + ahead);
+      dir.copy(liftVec(next.lat, next.lon, sampleReplay(profile, sample.tSec + ahead).altKm)).sub(pos);
+      if (t < 0.5 || dir.lengthSq() < 1e-12) dir.copy(pos);
+      dir.normalize();
+      if (sample.flip) dir.negate();
+      quat.setFromUnitVectors(UP, dir);
+      ship.current.quaternion.slerp(quat, t < 1 ? 1 : Math.min(1, delta * 4));
+      if (lower.current) lower.current.visible = t < profile.separationSec;
+      if (lowerPlume.current) {
+        const igniting = t >= -3 && t < 0;
+        const burning = t >= 0 && t < ignite.lowerOff;
+        lowerPlume.current.visible = igniting || burning;
+        const throttle = igniting ? (t + 3) / 3 : 1;
+        lowerPlume.current.scale.set(throttle, throttle * flicker.current * (starship ? 1.3 : 1), throttle);
+      }
+      if (upperPlume.current) {
+        upperPlume.current.visible = t >= ignite.upperOn && t < ignite.upperOff && !sample.reentry;
+        upperPlume.current.scale.set(0.7, 0.8 * flicker.current, 0.7);
+      }
     }
     if (booster.current) {
-      const show = sample.separated && replayClock.tSec <= profile.boosterEndSec + 8;
+      const show = sample.separated && t <= profile.boosterEndSec + 8;
       booster.current.visible = show;
-      const sep = trackPointAt(points, profile.separationSec);
-      const progress = boosterProgress(profile, sample.tSec);
-      const back = profile.boosterReturn === "pad" || profile.boosterReturn === "catch" ? 1 : 0.4;
-      const lat = sep.lat + (launch.pad.latitude - sep.lat) * back * progress;
-      const lon = sep.lon + (launch.pad.longitude - sep.lon) * back * progress;
-      booster.current.position.copy(liftVec(lat, lon, Math.max(0, sep.altKm * (1 - progress))));
+      arc.line.visible = sample.separated && t <= profile.boosterEndSec + 30;
+      if (show) {
+        const progress = boosterProgress(profile, sample.tSec);
+        const pos = boosterArc(geo.sep, geo.land, progress);
+        booster.current.position.copy(pos);
+        booster.current.scale.setScalar(scale);
+        const next = boosterArc(geo.sep, geo.land, Math.min(1, progress + 0.02));
+        dir.copy(next).sub(pos);
+        const radial = pos.clone().normalize();
+        if (progress > 0.82 || dir.lengthSq() < 1e-12) dir.copy(radial);
+        else dir.normalize().negate();
+        quat.setFromUnitVectors(UP, dir.normalize());
+        booster.current.quaternion.slerp(quat, Math.min(1, delta * 3));
+        if (boosterPlume.current) {
+          boosterPlume.current.visible = sample.boosterFlame || (progress > 0.9 && progress < 1);
+          boosterPlume.current.scale.set(0.8, 0.7 * flicker.current, 0.8);
+        }
+        const step = Math.max(1, Math.round(progress * (arc.count - 1)) + 1);
+        if (step !== arcDrawn.current) {
+          arcDrawn.current = step;
+          arc.line.geometry.setDrawRange(0, step);
+        }
+      }
     }
+    // Live-only effects: faster pad pulse in the terminal count, ignition flash and shockwave, celebration bursts.
+    if (padPulse.current) {
+      padPulse.current.visible = live && t < 4;
+      if (live && t < 4) {
+        const urgency = 1 - Math.min(1, Math.max(0, -t / 60));
+        const phase = (now * (0.8 + urgency * 2.6)) % 1;
+        padPulse.current.scale.setScalar(0.02 + phase * (0.05 + urgency * 0.03));
+        (padPulse.current.material as THREE.MeshBasicMaterial).opacity = (1 - phase) * (0.55 + urgency * 0.45);
+      }
+    }
+    if (flash.current) {
+      const on = live && t >= -3 && t < 3;
+      flash.current.visible = on;
+      if (on) {
+        const k = t < 0 ? (t + 3) / 3 : 1 - t / 3;
+        flash.current.scale.setScalar(0.006 + 0.03 * k * flicker.current);
+        (flash.current.material as THREE.MeshBasicMaterial).opacity = Math.max(0, k);
+      }
+    }
+    if (shock.current) {
+      const on = live && t >= 0 && t < 4;
+      shock.current.visible = on;
+      if (on) {
+        const k = t / 4;
+        shock.current.scale.setScalar(0.01 + 0.17 * (1 - Math.pow(1 - k, 2)));
+        (shock.current.material as THREE.MeshBasicMaterial).opacity = (1 - k) * 0.9;
+      }
+    }
+    const prev = lastT.current;
+    lastT.current = t;
+    if (live && prev !== null && t > prev && t - prev < 30) {
+      const crossed = (mark: number) => prev < mark && t >= mark;
+      if (crossed(0)) fire(0, geo.pad.position, "warm", 36, 0.05, now);
+      if (crossed(landingSec)) fire(1, booster.current?.visible ? booster.current.position : geo.booster.position, "gold", SPARKS_PER_BURST, 0.1, now);
+      if (crossed(orbitSec) && ship.current) fire(2, ship.current.position, "gold", SPARKS_PER_BURST, 0.12, now);
+    }
+    if (!live && bursts.current.some(Boolean)) bursts.current = [null, null, null];
+    let any = false;
+    const position = sparks.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const tint = sparks.geometry.getAttribute("aColor") as THREE.BufferAttribute;
+    bursts.current.forEach((burst, slot) => {
+      const halo = halos.current[slot];
+      if (!burst) {
+        if (halo) halo.visible = false;
+        return;
+      }
+      const age = (now - burst.start) / burst.life;
+      if (age >= 1 || age < 0) {
+        bursts.current[slot] = null;
+        if (halo) halo.visible = false;
+        for (let i = 0; i < SPARKS_PER_BURST; i += 1) tint.setW(slot * SPARKS_PER_BURST + i, 0);
+        any = true;
+        return;
+      }
+      any = true;
+      const travel = (1 - Math.pow(1 - age, 3)) * burst.reach;
+      const fade = Math.pow(1 - age, 1.6);
+      for (let i = 0; i < SPARKS_PER_BURST; i += 1) {
+        const at = slot * SPARKS_PER_BURST + i;
+        position.setXYZ(at, burst.center.x + burst.dirs[i * 3]! * travel, burst.center.y + burst.dirs[i * 3 + 1]! * travel, burst.center.z + burst.dirs[i * 3 + 2]! * travel);
+        const twinkle = 0.7 + 0.3 * Math.sin(now * 23 + i * 1.7);
+        tint.setXYZW(at, burst.tint[i * 3]!, burst.tint[i * 3 + 1]!, burst.tint[i * 3 + 2]!, fade * twinkle);
+      }
+      if (halo) {
+        halo.visible = true;
+        halo.position.copy(burst.center);
+        halo.quaternion.setFromUnitVectors(Z_AXIS, burst.center.clone().normalize());
+        halo.scale.setScalar(0.01 + burst.halo * Math.min(1, age * 1.6));
+        (halo.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - age * 1.4) * 0.85;
+      }
+    });
+    sparks.visible = bursts.current.some(Boolean);
+    if (any) {
+      position.needsUpdate = true;
+      tint.needsUpdate = true;
+    }
+    (sparks.material as THREE.ShaderMaterial).uniforms.uScale!.value = 9 * dpr;
   });
   return (
     <group>
+      <ambientLight intensity={0.5} />
+      <directionalLight ref={light} intensity={2.2} />
       <primitive object={path} />
-      <mesh position={zones.booster.position} quaternion={zones.booster.quaternion}>
+      <primitive object={arc.line} />
+      <primitive object={sparks} />
+      <mesh position={geo.booster.position} quaternion={geo.booster.quaternion}>
         <ringGeometry args={[0.016, 0.024, 32]} />
         <meshBasicMaterial color="#ffb547" transparent opacity={0.9} side={THREE.DoubleSide} depthWrite={false} />
       </mesh>
-      {zones.shipLands ? (
-        <mesh position={zones.ship.position} quaternion={zones.ship.quaternion}>
+      {geo.shipLands ? (
+        <mesh position={geo.ship.position} quaternion={geo.ship.quaternion}>
           <ringGeometry args={[0.016, 0.024, 32]} />
           <meshBasicMaterial color={color} transparent opacity={0.9} side={THREE.DoubleSide} depthWrite={false} />
         </mesh>
       ) : null}
+      <mesh ref={padPulse} position={geo.pad.position} quaternion={geo.pad.quaternion} visible={false}>
+        <ringGeometry args={[0.8, 1, 48]} />
+        <meshBasicMaterial color="#ff5a4e" transparent opacity={0} side={THREE.DoubleSide} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </mesh>
+      <mesh ref={shock} position={geo.pad.position} quaternion={geo.pad.quaternion} visible={false}>
+        <ringGeometry args={[0.86, 1, 64]} />
+        <meshBasicMaterial color="#ffe2b0" transparent opacity={0} side={THREE.DoubleSide} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </mesh>
+      <mesh ref={flash} position={geo.pad.position} visible={false}>
+        <sphereGeometry args={[1, 16, 12]} />
+        <meshBasicMaterial color="#fff1c8" transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </mesh>
+      {[0, 1, 2].map((slot) => (
+        <mesh key={slot} ref={(mesh) => { halos.current[slot] = mesh; }} visible={false}>
+          <ringGeometry args={[0.9, 1, 64]} />
+          <meshBasicMaterial color={slot === 0 ? "#ffd08a" : "#9ff3ff"} transparent opacity={0} side={THREE.DoubleSide} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+        </mesh>
+      ))}
       <group ref={ship}>
-        <mesh>
-          <sphereGeometry args={[0.02, 12, 12]} />
-          <meshBasicMaterial color={color} />
-        </mesh>
-        <mesh position={[0, -0.02, 0]}>
-          <coneGeometry args={[0.008, 0.035, 6]} />
-          <meshBasicMaterial color={color} transparent opacity={0.7} />
-        </mesh>
+        <group ref={lower}>
+          <mesh geometry={parts.body} material={parts.hull} position={[0, 0.31, 0]} scale={[1, 0.62, 1]} />
+          <mesh geometry={parts.fin} material={parts.dark} position={[0, 0.07, 0]} />
+          <mesh geometry={parts.fin} material={parts.dark} position={[0, 0.07, 0]} rotation={[0, Math.PI / 2, 0]} />
+          <Plume parts={parts} plumeRef={lowerPlume} width={starship ? 1.25 : 1} />
+        </group>
+        <mesh geometry={parts.body} material={parts.dark} position={[0, 0.655, 0]} scale={[1.03, 0.07, 1.03]} />
+        <mesh geometry={parts.body} material={parts.hull} position={[0, 0.79, 0]} scale={[1, 0.2, 1]} />
+        <mesh geometry={parts.nose} material={parts.hull} position={[0, 0.96, 0]} scale={[1, 0.14, 1]} />
+        <Plume parts={parts} plumeRef={upperPlume} y={0.62} />
       </group>
       <group ref={booster} visible={false}>
-        <mesh>
-          <sphereGeometry args={[0.011, 8, 8]} />
-          <meshBasicMaterial color={color} />
-        </mesh>
+        <mesh geometry={parts.body} material={parts.hull} position={[0, 0.31, 0]} scale={[1, 0.62, 1]} />
+        <mesh geometry={parts.body} material={parts.dark} position={[0, 0.65, 0]} scale={[1.03, 0.06, 1.03]} />
+        <mesh geometry={parts.fin} material={parts.dark} position={[0, 0.07, 0]} />
+        <mesh geometry={parts.fin} material={parts.dark} position={[0, 0.07, 0]} rotation={[0, Math.PI / 2, 0]} />
+        <Plume parts={parts} plumeRef={boosterPlume} width={0.9} />
       </group>
     </group>
   );

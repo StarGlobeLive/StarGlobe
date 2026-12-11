@@ -40,3 +40,16 @@ export { starshipSpecs, specsSource, raptorGenerations, raptorSources, blockEvol
 export type { SpecGroup, SpecRow, RaptorRow, BlockRow, FlightUpdate } from "./engineering";
 export { starglobeTake, mergeSpaceNews, isStarshipStory, isMarsStory, SPACE_NEWS_URL, STARSHIP_NEWS_URL, MARS_NEWS_URL, MISSION_TO_MARS } from "./take";
 export { tickerInfo, type TickerInfo } from "./ticker";
+export {
+  LIVE_START_SEC,
+  LIVE_END_SEC,
+  SIM_START_SEC,
+  hasPreciseNet,
+  liveTSec,
+  pickLiveLaunch,
+  liveMilestones,
+  liveMilestoneAt,
+  simRate,
+  formatLiveClock,
+} from "./live";
+export type { LiveMilestone, LiveMilestoneId } from "./live";

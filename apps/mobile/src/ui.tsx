@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 
 // Native niceties (haptics, blur, icons) are loaded defensively: if one is missing the app still works.
-type HapticsModule = { impactAsync: (style: unknown) => Promise<void>; selectionAsync: () => Promise<void>; ImpactFeedbackStyle: { Light: unknown; Medium: unknown } };
+type HapticsModule = { impactAsync: (style: unknown) => Promise<void>; selectionAsync: () => Promise<void>; ImpactFeedbackStyle: { Light: unknown; Medium: unknown; Heavy?: unknown } };
 let haptics: HapticsModule | null | undefined;
 function loadHaptics() {
   if (haptics === undefined) {
@@ -17,12 +17,15 @@ function loadHaptics() {
 }
 
 /** Light tap feedback. Never throws. */
-export function tap(kind: "light" | "select" | "medium" = "light") {
+export function tap(kind: "light" | "select" | "medium" | "heavy" = "light") {
   try {
     const h = loadHaptics();
     if (!h) return;
     if (kind === "select") h.selectionAsync().catch(() => undefined);
-    else h.impactAsync(kind === "medium" ? h.ImpactFeedbackStyle.Medium : h.ImpactFeedbackStyle.Light).catch(() => undefined);
+    else {
+      const style = kind === "heavy" ? h.ImpactFeedbackStyle.Heavy ?? h.ImpactFeedbackStyle.Medium : kind === "medium" ? h.ImpactFeedbackStyle.Medium : h.ImpactFeedbackStyle.Light;
+      h.impactAsync(style).catch(() => undefined);
+    }
   } catch {
     // ignore
   }
