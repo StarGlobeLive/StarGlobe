@@ -160,7 +160,9 @@ export const earthFragment = /* glsl */ `
     float lonDist = abs(fract(lonStep + 0.5) - 0.5) / dLon;
     float polar = 1.0 - smoothstep(72.0, 84.0, abs(latDeg));  // meridians fade out near the poles (and the aurora)
     float mer = (1.0 - smoothstep(0.4, 1.1, lonDist)) * (1.0 - smoothstep(0.3, 0.9, dLon)) * polar;
-    float gridA = max(par, mer) * 0.2;
+    float latMajor = 1.0 - step(0.5, abs(mod(latDeg + 15.0, 30.0) - 15.0));
+    float lonMajor = 1.0 - step(0.5, abs(mod(lonDeg + 15.0, 30.0) - 15.0));
+    float gridA = max(par * mix(1.0, 1.45, latMajor), mer * mix(1.0, 1.45, lonMajor)) * 0.2;
     // Equator and Prime Meridian slightly clearer.
     float eq = (1.0 - smoothstep(0.5, 1.5, abs(latDeg) / max(fwidth(latDeg), 1e-5))) * 0.16;
     float pm = (1.0 - smoothstep(0.5, 1.5, abs(lonDeg) / min(max(fwidth(lonDeg), 1e-5), 10.0))) * polar * 0.14;
@@ -420,6 +422,7 @@ export const labelFragment = /* glsl */ `
     else if (vKind > 1.5 && vKind < 2.5) { col = vec3(0.61, 0.89, 1.0); mul = 0.9; }
     else if (vKind > 2.5 && vKind < 3.5) { col = vec3(0.75, 0.96, 1.0); mul = 1.0; }
     else if (vKind > 3.5 && vKind < 4.5) { col = vec3(1.0, 0.54, 0.61); mul = 1.0; }
+    else if (vKind > 5.5) { col = vec3(0.62, 0.92, 1.0); mul = 0.66; }
     else if (vKind > 4.5) { col = vec3(1.0, 0.82, 0.45); mul = 1.0; }
     float fill = smoothstep(0.1, 0.9, t.r);
     float a = max(fill, t.g * 0.75) * vAlpha * mul;

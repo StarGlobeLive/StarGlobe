@@ -11,7 +11,7 @@ import type { Spin } from "./scene";
 
 const glyphAsset = require("../../assets/textures/glyphs.png") as number;
 
-// kind ids match the label fragment shader: 0 country, 1 sea, 2 river, 3 site, 4 hot site, 5 sun
+// kind ids match the label fragment shader: 0 country, 1 sea, 2 river, 3 site, 4 hot site, 5 sun, 6 degree
 type Item = {
   id: string;
   text: string;
@@ -108,6 +108,24 @@ function geoItems(): Item[] {
       priority: 6 + rank,
       gate: (z) => rank <= (z > 0.8 ? 0 : z > 0.62 ? 1 : z > 0.48 ? 2 : z > 0.36 ? 3 : 5),
     });
+  }
+  // Degree labels for the 10-degree grid (kind 6): latitudes at 0/30/60/90 along meridians 0, 90E, 180, 90W,
+  // longitudes every 30 degrees just below the Equator. Lowest priority, so map names and launch sites win.
+  const DEG = "\u00b0";
+  const degree = (id: string, text: string, lat: number, lon: number, px: [number, number], priority: number) =>
+    out.push({ id, text, kind: 6, font: 0, size: 7, track: 0.02, left: false, px, u: unit(lat, lon), lift: 1.004, priority, gate: (z) => z < 1.2 });
+  for (const lon of [0, 90, 180, -90]) {
+    for (const lat of [0, 30, 60, -30, -60]) {
+      if (lat === 0 && lon === 0) continue; // the single "0°" at the crossing belongs to the Equator/Prime Meridian
+      const text = lat === 0 ? `0${DEG}` : `${Math.abs(lat)}${DEG}${lat > 0 ? "N" : "S"}`;
+      degree(`dlat:${lat}:${lon}`, text, lat, lon, [11, lat === 0 ? 7 : 0], 8);
+    }
+  }
+  degree("dlat:90", `90${DEG}N`, 90, 0, [0, 0], 8);
+  degree("dlat:-90", `90${DEG}S`, -90, 0, [0, 0], 8);
+  for (let lon = -180; lon < 180; lon += 30) {
+    const text = lon === 0 || Math.abs(lon) === 180 ? `${Math.abs(lon)}${DEG}` : `${Math.abs(lon)}${DEG}${lon > 0 ? "E" : "W"}`;
+    degree(`dlon:${lon}`, text, 0, lon, [0, -8], 8.2);
   }
   out.push({
     id: "sun",
