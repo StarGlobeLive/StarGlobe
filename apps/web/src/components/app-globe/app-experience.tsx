@@ -8,10 +8,11 @@ import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./hub-panels";
 import { LaunchDetailView, LaunchesPanel } from "./launch-panels";
 import { LiveHud } from "./live-hud";
 import { BaseCard } from "./base-card";
-import { getGlobePrefs, setSelectedBase, subscribeGlobePrefs } from "./globe-prefs";
+import { getGlobePrefs, getOrbitPick, setOrbitPick, setSelectedBase, subscribeGlobePrefs, subscribeOrbitPick } from "./globe-prefs";
+import { OrbitCard } from "./sky-card";
 import { armReplay, getReplaySnapshot, replayClock, seekReplay, stopReplay, subscribeReplay, type ReplaySpeed } from "./replay-clock";
 
-export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/40646335-8f19-4702-9ebe-39258393b43b";
+export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/01c3ae04-89e3-43be-8c6b-6f8c90d9874e";
 
 const GlobeStage = dynamic(() => import("./globe-stage"), {
   ssr: false,
@@ -218,6 +219,7 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
   const [live, setLive] = useState<{ launch: LaunchSummary; sim: boolean } | null>(null);
   const dismissed = useRef(new Set<string>());
   const globePrefs = useSyncExternalStore(subscribeGlobePrefs, getGlobePrefs, getGlobePrefs);
+  const orbitPick = useSyncExternalStore(subscribeOrbitPick, getOrbitPick, () => null);
   const reduce = useReducedMotion();
 
   useEffect(() => {
@@ -269,6 +271,7 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
   };
   const startLive = (launch: LaunchSummary, sim: boolean) => {
     setPreview(null);
+    setOrbitPick(null);
     setSelectedId(launch.id);
     setTab(null);
     setLive({ launch, sim });
@@ -287,6 +290,7 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
   }, [live]);
   const toggle = (id: TabId) => {
     if (live) stopLive();
+    setOrbitPick(null);
     setTab((current) => (current === id ? null : id));
   };
   const show = (launch: LaunchSummary) => {
@@ -296,6 +300,7 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
   // Upcoming: "Preview flight path" (planned track drawn progressively). Flown: "Watch replay".
   const startPath = (launch: LaunchSummary) => {
     if (live) stopLive();
+    setOrbitPick(null);
     setSelectedId(launch.id);
     setPreview(launch);
     setTab(null);
@@ -321,9 +326,14 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
     <main className="fixed inset-0 overflow-hidden bg-ink" data-ui="app-home">
       <h1 className="sr-only">StarGlobe, live SpaceX launch globe</h1>
       <GlobeStage sites={siteLaunches} launches={globeLaunches} selectedId={activeId} focusId={selectedId} reduce={reduce} replayLaunch={live?.launch ?? preview}
-        onTap={() => (live ? stopLive() : preview ? stopPath() : tab ? setTab(null) : globePrefs.mode === "bases" && globePrefs.base ? setSelectedBase(null) : undefined)}
+        onTap={() => (orbitPick ? setOrbitPick(null) : live ? stopLive() : preview ? stopPath() : tab ? setTab(null) : globePrefs.mode === "bases" && globePrefs.base ? setSelectedBase(null) : undefined)}
+        onOrbitTap={() => {
+          setTab(null);
+          if (preview) stopPath();
+        }}
         onBaseTap={(id) => {
           setTab(null);
+          setOrbitPick(null);
           setSelectedBase(id);
         }}
         onSimulate={() => {
@@ -335,7 +345,8 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
         STARGLOBE
       </Link>
       {live ? <LiveHud launch={live.launch} sim={live.sim} onClose={stopLive} /> : <CountdownPill launch={nextLaunch} onOpen={() => setTab("next")} />}
-      {globePrefs.mode === "bases" && !live && !preview && !tab ? <BaseCard baseId={globePrefs.base} /> : null}
+      {orbitPick && !live && !preview && !tab ? <OrbitCard id={orbitPick} onClose={() => setOrbitPick(null)} /> : null}
+      {globePrefs.mode === "bases" && !live && !preview && !tab && !orbitPick ? <BaseCard baseId={globePrefs.base} /> : null}
       {preview && !tab && !live ? <PreviewHud launch={preview} onClose={stopPath} /> : null}
 
       <section

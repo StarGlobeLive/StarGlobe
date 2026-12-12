@@ -32,6 +32,7 @@ import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, useWindowDimen
 import { SvgXml } from "react-native-svg";
 import { countdownText, hudStyles, useNow } from "./hud";
 import { Push, Segmented, tap, C } from "./ui";
+import { SkyAlertsControls } from "./sky-card";
 
 const open = (url: string) => Linking.openURL(url).catch(() => undefined);
 const OUTCOME_COLOR = { success: "#5ee6a0", partial: "#ffc65a", failure: "#ff6b84" } as const;
@@ -186,6 +187,10 @@ export function StarshipHubPanel({ launches, api, onPreview }: { launches: Launc
       ) : (
         <Text style={s.meta}>No Starship flight has a NET in the feed right now.</Text>
       )}
+      <H red>LAUNCH & SKY ALERTS</H>
+      <View style={hudStyles.card}>
+        <SkyAlertsControls launches={launches} compact />
+      </View>
       <View style={[s.split, { marginTop: 8 }]}>
         {(
           [

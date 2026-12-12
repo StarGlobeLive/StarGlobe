@@ -57,3 +57,45 @@ export function hitBase(x: number, y: number, radius = 26): string | null {
   });
   return best;
 }
+
+/** Tappable orbiting objects on the globe (illustrative tracks). */
+export type OrbitPick = "starlink" | "iss";
+
+let orbitPick: OrbitPick | null = null;
+const orbitListeners = new Set<() => void>();
+
+export function getOrbitPick() {
+  return orbitPick;
+}
+
+export function subscribeOrbitPick(listener: () => void) {
+  orbitListeners.add(listener);
+  return () => {
+    orbitListeners.delete(listener);
+  };
+}
+
+export function setOrbitPick(id: OrbitPick | null) {
+  if (orbitPick === id) return;
+  orbitPick = id;
+  orbitListeners.forEach((listener) => listener());
+}
+
+/** Screen positions of the visible ISS dot and Starlink train dots, refreshed by the scene. */
+export const orbitScreen = new Map<OrbitPick, { x: number; y: number }[]>();
+
+/** The ISS or Starlink train if a tap lands within `radius` px of one of its visible dots. */
+export function hitOrbit(x: number, y: number, radius = 34): OrbitPick | null {
+  let best: OrbitPick | null = null;
+  let bestD = radius;
+  orbitScreen.forEach((points, id) => {
+    for (const point of points) {
+      const d = Math.hypot(point.x - x, point.y - y);
+      if (d < bestD) {
+        bestD = d;
+        best = id;
+      }
+    }
+  });
+  return best;
+}

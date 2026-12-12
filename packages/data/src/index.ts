@@ -55,3 +55,5 @@ export {
 export type { LiveMilestone, LiveMilestoneId } from "./live";
 export { LAUNCH_BASES, BASE_REGIONS, basesByRegion, findBase } from "./launch-bases";
 export type { LaunchBase, BaseRegion, CadenceTier } from "./launch-bases";
+export { ORBIT_INFO, SKY_CITIES, DEFAULT_SKY_CITY, DEFAULT_SKY_PREFS, SKY_ALERT_STATUS, normalizeSkyPrefs, findSkyCity, skyLinks } from "./sky";
+export type { OrbitObjectId, OrbitInfo, OrbitFact, SkyCity, SkyAlertPrefs } from "./sky";

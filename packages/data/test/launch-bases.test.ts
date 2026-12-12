@@ -9,6 +9,7 @@ test("launch bases dataset is complete and well-formed", () => {
   for (const base of LAUNCH_BASES) {
     assert.ok(base.lat >= -90 && base.lat <= 90 && base.lon >= -180 && base.lon <= 180, base.id);
     assert.ok(base.name && base.entities && base.launchesPerYear && base.vehicles && base.notes, base.id);
+    assert.ok(base.founded && base.firstOrbital && base.notablePads && base.anecdote.length > 60, `lore ${base.id}`);
     assert.match(base.short, /^[A-Z0-9 ]+$/, base.id);
   }
   for (const id of ["jiuquan", "baikonur", "sriharikota", "kourou", "mahia", "starbase", "sohae"]) assert.ok(findBase(id), id);

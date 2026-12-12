@@ -497,6 +497,8 @@ export const labelFragment = /* glsl */ `
     else if (vKind > 1.5 && vKind < 2.5) { col = vec3(0.61, 0.89, 1.0); mul = 0.9; }
     else if (vKind > 2.5 && vKind < 3.5) { col = vec3(0.75, 0.96, 1.0); mul = 1.0; }
     else if (vKind > 3.5 && vKind < 4.5) { col = vec3(1.0, 0.54, 0.61); mul = 1.0; }
+    else if (vKind > 7.5) { col = vec3(0.45, 1.0, 0.72); mul = 1.0; }
+    else if (vKind > 6.5) { col = vec3(1.0, 0.45, 0.5); mul = 1.0; }
     else if (vKind > 5.5) { col = vec3(0.62, 0.92, 1.0); mul = 0.66; }
     else if (vKind > 4.5) { col = vec3(1.0, 0.82, 0.45); mul = 1.0; }
     float fill = smoothstep(0.1, 0.9, t.r);

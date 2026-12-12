@@ -3,7 +3,7 @@
 import { Canvas } from "@react-three/fiber";
 import type { LaunchSummary } from "@starglobe/data";
 import React, { useRef, useState, useSyncExternalStore, type PointerEvent, type WheelEvent } from "react";
-import { getGlobePrefs, hitBase, setGlobeMode, setGridLayer, subscribeGlobePrefs, type GlobeMode } from "./globe-prefs";
+import { getGlobePrefs, hitBase, hitOrbit, setGlobeMode, setOrbitPick, setGridLayer, subscribeGlobePrefs, type GlobeMode, type OrbitPick } from "./globe-prefs";
 import { BASE_PITCH, GlobeScene, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
 
 /** The app's globe (same scene as the iPhone app) with web gestures: drag, pinch and wheel zoom. */
@@ -17,6 +17,7 @@ export default function GlobeStage({
   sites,
   onSimulate,
   onBaseTap,
+  onOrbitTap,
 }: {
   launches: LaunchSummary[];
   selectedId: string | null;
@@ -30,6 +31,8 @@ export default function GlobeStage({
   onSimulate?: () => void;
   /** A click/tap on a launch-base marker in Launch Bases mode. */
   onBaseTap?: (id: string) => void;
+  /** A tap on the Starlink train or the ISS dot. */
+  onOrbitTap?: (id: OrbitPick) => void;
 }) {
   const prefs = useSyncExternalStore(subscribeGlobePrefs, getGlobePrefs, getGlobePrefs);
   const tapInfo = useRef({ t: 0, x: 0, y: 0, multi: false });
@@ -92,9 +95,15 @@ export default function GlobeStage({
     const info = tapInfo.current;
     if (event.type === "pointerup" && !info.multi && info.t && Date.now() - info.t < 400 && Math.hypot(event.clientX - info.x, event.clientY - info.y) < 8) {
       const rect = box.current?.getBoundingClientRect();
-      const id = rect ? hitBase(event.clientX - rect.left, event.clientY - rect.top, event.pointerType === "mouse" ? 16 : 26) : null;
+      const x = rect ? event.clientX - rect.left : 0;
+      const y = rect ? event.clientY - rect.top : 0;
+      const id = rect ? hitBase(x, y, event.pointerType === "mouse" ? 16 : 26) : null;
+      const orbit = rect && !id ? hitOrbit(x, y, event.pointerType === "mouse" ? 20 : 34) : null;
       if (id && onBaseTap) onBaseTap(id);
-      else onTap?.();
+      else if (orbit) {
+        setOrbitPick(orbit);
+        onOrbitTap?.(orbit);
+      } else onTap?.();
     }
     if (pointers.current.size <= 1) tapInfo.current = { t: 0, x: 0, y: 0, multi: false };
     pointers.current.delete(event.pointerId);

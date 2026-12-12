@@ -14,6 +14,7 @@ import {
   withOffset,
   type ReminderPrefs,
 } from "./reminders";
+import { SkyAlertsControls } from "./sky-card";
 
 export function AlertsPanel({ launches }: { launches: LaunchSummary[] }) {
   const [prefs, setPrefs] = useState<ReminderPrefs>(emptyPrefs);
@@ -81,6 +82,11 @@ export function AlertsPanel({ launches }: { launches: LaunchSummary[] }) {
         />
       </View>
       <Text style={styles.status}>{status}</Text>
+      <Text style={[styles.kicker, { marginTop: 10 }]}>SKY WATCHING · STARLINK & ISS</Text>
+      <View style={styles.card}>
+        <SkyAlertsControls links="starlink" />
+      </View>
+      <Text style={[styles.kicker, { marginTop: 10 }]}>UPCOMING LAUNCHES</Text>
       {shown.map((launch) => {
         const flags = effectiveReminder(prefs, launch);
         const precise = canRemind(launch);

@@ -15,7 +15,7 @@ import {
 } from "@starglobe/data";
 import { publishReplay, replayClock } from "./replay-clock";
 import { GeoLabels } from "./glyph-labels";
-import { baseScreen, getGlobePrefs, type GlobeMode } from "./globe-prefs";
+import { baseScreen, getGlobePrefs, getOrbitPick, orbitScreen, type GlobeMode } from "./globe-prefs";
 import { moonDir, sunDir, updateSun } from "./sun";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type MutableRefObject, type RefObject } from "react";
@@ -1077,6 +1077,10 @@ function makeRing(inc: number, radius: number, color: string, opacity: number) {
 
 /** Thin animated ISS orbit with a moving dot (circular 51.6 deg, 92.7 min, 420 km) and a short Starlink train (53 deg, 550 km). Illustrative. */
 function Orbits() {
+  const camera = useThree((state) => state.camera);
+  const size = useThree((state) => state.size);
+  const lastProject = useRef(0);
+  const scratch = useMemo(() => ({ v: new THREE.Vector3(), w: new THREE.Vector3(), d: new THREE.Vector3() }), []);
   const issGroup = useRef<THREE.Group>(null);
   const trainGroup = useRef<THREE.Group>(null);
   const issDot = useRef<THREE.Mesh>(null);
@@ -1098,6 +1102,7 @@ function Orbits() {
         object.geometry.dispose();
         (object.material as THREE.Material).dispose();
       }
+      orbitScreen.clear();
     },
     [parts],
   );
@@ -1114,6 +1119,44 @@ function Orbits() {
       attribute.setXYZ(k, Math.cos(a) * trainR, Math.sin(a) * Math.sin(STARLINK_INC) * trainR, Math.sin(a) * Math.cos(STARLINK_INC) * trainR);
     }
     attribute.needsUpdate = true;
+    // Highlight the tapped object and keep screen positions fresh for tap hit-testing.
+    const pick = getOrbitPick();
+    const glow = 0.5 + 0.5 * Math.sin(clock.elapsedTime * 4);
+    const pointMaterial = parts.points.material as THREE.PointsMaterial;
+    pointMaterial.size = pick === "starlink" ? 3.6 + glow * 1.4 : 2.4;
+    pointMaterial.color.set(pick === "starlink" ? "#ffffff" : "#eaf6ff");
+    if (issDot.current) issDot.current.scale.setScalar(pick === "iss" ? 1.5 + glow * 0.5 : 1);
+    const now = Date.now();
+    if (now - lastProject.current < 80 || !issGroup.current || !trainGroup.current || !issDot.current) return;
+    lastProject.current = now;
+    camera.updateMatrixWorld();
+    const cam = camera.position;
+    const camC = cam.lengthSq() - 1;
+    const visible = (p: THREE.Vector3) => {
+      // Hidden if the segment camera -> point enters the unit Earth sphere first.
+      scratch.d.copy(p).sub(cam);
+      const a = scratch.d.lengthSq();
+      const b = 2 * cam.dot(scratch.d);
+      const disc = b * b - 4 * a * camC;
+      if (disc <= 0) return true;
+      const t1 = (-b - Math.sqrt(disc)) / (2 * a);
+      return !(t1 > 0 && t1 < 1);
+    };
+    const toScreen = (p: THREE.Vector3) => {
+      scratch.w.copy(p).project(camera);
+      return { x: (scratch.w.x * 0.5 + 0.5) * size.width, y: (-scratch.w.y * 0.5 + 0.5) * size.height };
+    };
+    const iss: { x: number; y: number }[] = [];
+    issDot.current.getWorldPosition(scratch.v);
+    if (visible(scratch.v)) iss.push(toScreen(scratch.v));
+    trainGroup.current.updateMatrixWorld();
+    const train: { x: number; y: number }[] = [];
+    for (let k = 0; k < TRAIN; k += 1) {
+      scratch.v.fromBufferAttribute(attribute, k).applyMatrix4(trainGroup.current.matrixWorld);
+      if (visible(scratch.v)) train.push(toScreen(scratch.v));
+    }
+    orbitScreen.set("iss", iss);
+    orbitScreen.set("starlink", train);
   });
   return (
     <group>
@@ -1207,11 +1250,11 @@ function LiveSites({ sites, spin }: { sites: LaunchSummary[]; spin: MutableRefOb
   );
 }
 
-/** Launch Bases mode: glowing markers for every known orbital launch base (gold hubs, cyan medium, soft blue small). */
+/** Launch Bases mode: vivid pinging beacons for every known orbital launch base (red major hubs, emerald active/emerging bases). */
 const TIER_STYLE = {
-  major: { color: "#ffc857", size: 1.35 },
-  medium: { color: "#7ef0ff", size: 1.0 },
-  small: { color: "#b9d3ff", size: 0.78 },
+  major: { color: "#ff2d46", size: 1.55, ping: 1.25 },
+  medium: { color: "#22e58b", size: 1.2, ping: 1.1 },
+  small: { color: "#10d876", size: 0.95, ping: 0.9 },
 } as const;
 
 function BaseMarkers({ spin }: { spin: MutableRefObject<Spin> }) {
@@ -1219,7 +1262,7 @@ function BaseMarkers({ spin }: { spin: MutableRefObject<Spin> }) {
   const size = useThree((state) => state.size);
   const data = useMemo(
     () =>
-      LAUNCH_BASES.map((base) => {
+      LAUNCH_BASES.map((base, index) => {
         const p = latLonToVec(base.lat, base.lon, 1.004);
         const position = new THREE.Vector3(p.x, p.y, p.z);
         const style = TIER_STYLE[base.cadenceTier];
@@ -1230,61 +1273,86 @@ function BaseMarkers({ spin }: { spin: MutableRefObject<Spin> }) {
           quaternion: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), position.clone().normalize()),
           color: new THREE.Color(style.color),
           size: style.size,
+          ping: style.ping,
+          offset: (index * 0.61803) % 1,
+          speed: base.cadenceTier === "major" ? 0.75 : 0.6,
         };
       }),
     [],
   );
   const meshes = useMemo(() => {
     const material = () => new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-    const cores = new THREE.InstancedMesh(new THREE.CircleGeometry(0.0072, 18), material(), data.length);
-    const rings = new THREE.InstancedMesh(new THREE.RingGeometry(0.0105, 0.0135, 32), material(), data.length);
+    const halos = new THREE.InstancedMesh(new THREE.CircleGeometry(0.0125, 24), material(), data.length);
+    const cores = new THREE.InstancedMesh(new THREE.CircleGeometry(0.0062, 20), material(), data.length);
+    const hearts = new THREE.InstancedMesh(new THREE.CircleGeometry(0.0026, 12), material(), data.length);
+    const rings = new THREE.InstancedMesh(new THREE.RingGeometry(0.0098, 0.0122, 36), material(), data.length);
+    const pingA = new THREE.InstancedMesh(new THREE.RingGeometry(0.0085, 0.0104, 40), material(), data.length);
+    const pingB = new THREE.InstancedMesh(new THREE.RingGeometry(0.0085, 0.0104, 40), material(), data.length);
     const pick = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 48), material());
+    const white = new THREE.Color("#ffffff");
+    const soft = new THREE.Color();
     data.forEach((item, index) => {
+      halos.setColorAt(index, soft.copy(item.color).multiplyScalar(0.32));
       cores.setColorAt(index, item.color);
+      hearts.setColorAt(index, soft.copy(item.color).lerp(white, 0.7));
       rings.setColorAt(index, item.color);
+      pingA.setColorAt(index, item.color);
+      pingB.setColorAt(index, item.color);
     });
-    for (const mesh of [cores, rings, pick]) mesh.frustumCulled = false;
+    for (const mesh of [halos, cores, hearts, rings, pingA, pingB, pick]) mesh.frustumCulled = false;
     pick.visible = false;
-    return { cores, rings, pick };
+    return { halos, cores, hearts, rings, pingA, pingB, pick };
   }, [data]);
   useEffect(
     () => () => {
-      for (const mesh of [meshes.cores, meshes.rings, meshes.pick]) {
+      for (const mesh of [meshes.halos, meshes.cores, meshes.hearts, meshes.rings, meshes.pingA, meshes.pingB, meshes.pick]) {
         mesh.geometry.dispose();
         (mesh.material as THREE.Material).dispose();
       }
-      meshes.cores.dispose();
-      meshes.rings.dispose();
+      for (const mesh of [meshes.halos, meshes.cores, meshes.hearts, meshes.rings, meshes.pingA, meshes.pingB]) mesh.dispose();
       baseScreen.clear();
     },
     [meshes],
   );
-  const tmp = useMemo(() => ({ m: new THREE.Matrix4(), s: new THREE.Vector3(), v: new THREE.Vector3(), cam: new THREE.Vector3() }), []);
+  const tmp = useMemo(() => ({ m: new THREE.Matrix4(), s: new THREE.Vector3(), v: new THREE.Vector3(), cam: new THREE.Vector3(), c: new THREE.Color() }), []);
   const lastProject = useRef(0);
   useFrame(({ clock }) => {
     const w = modeUniform.value.z;
     const on = w > 0.02;
-    meshes.cores.visible = on;
-    meshes.rings.visible = on;
+    for (const mesh of [meshes.halos, meshes.cores, meshes.hearts, meshes.rings, meshes.pingA, meshes.pingB]) mesh.visible = on;
     if (!on) {
       meshes.pick.visible = false;
       if (baseScreen.size) baseScreen.clear();
       return;
     }
+    (meshes.halos.material as THREE.MeshBasicMaterial).opacity = w;
     (meshes.cores.material as THREE.MeshBasicMaterial).opacity = w;
-    (meshes.rings.material as THREE.MeshBasicMaterial).opacity = w * 0.8;
+    (meshes.hearts.material as THREE.MeshBasicMaterial).opacity = w;
+    (meshes.rings.material as THREE.MeshBasicMaterial).opacity = w * 0.95;
+    (meshes.pingA.material as THREE.MeshBasicMaterial).opacity = w;
+    (meshes.pingB.material as THREE.MeshBasicMaterial).opacity = w;
     const state = spin.current;
-    const zoom = Math.max(0.55, Math.min(1.9, state.dist / Math.max(1, state.baseDist || 3.5)));
+    const zoom = Math.max(0.7, Math.min(1.9, state.dist / Math.max(1, state.baseDist || 3.5)));
     const t = clock.elapsedTime;
     const selected = getGlobePrefs().base;
     data.forEach((item, index) => {
-      const pulse = 1 + 0.18 * Math.sin(t * 2.2 + index * 1.3);
+      const pulse = 1 + 0.12 * Math.sin(t * 3 + index * 1.3);
       tmp.s.setScalar(item.size * zoom);
       tmp.m.compose(item.position, item.quaternion, tmp.s);
       meshes.cores.setMatrixAt(index, tmp.m);
+      meshes.hearts.setMatrixAt(index, tmp.m);
       tmp.s.setScalar(item.size * zoom * pulse);
       tmp.m.compose(item.position, item.quaternion, tmp.s);
+      meshes.halos.setMatrixAt(index, tmp.m);
       meshes.rings.setMatrixAt(index, tmp.m);
+      // Two concentric sonar pings expanding outward and fading, half a cycle apart.
+      for (const [mesh, shift] of [[meshes.pingA, 0], [meshes.pingB, 0.5]] as const) {
+        const phase = (t * item.speed + item.offset + shift) % 1;
+        tmp.s.setScalar(item.size * zoom * item.ping * (1 + phase * 2.6));
+        tmp.m.compose(item.position, item.quaternion, tmp.s);
+        mesh.setMatrixAt(index, tmp.m);
+        mesh.setColorAt(index, tmp.c.copy(item.color).multiplyScalar(Math.pow(1 - phase, 1.5) * 1.25));
+      }
       if (item.id === selected) {
         const phase = (t * 0.9) % 1;
         meshes.pick.visible = true;
@@ -1296,8 +1364,8 @@ function BaseMarkers({ spin }: { spin: MutableRefObject<Spin> }) {
       }
     });
     if (!selected || !data.some((item) => item.id === selected)) meshes.pick.visible = false;
-    meshes.cores.instanceMatrix.needsUpdate = true;
-    meshes.rings.instanceMatrix.needsUpdate = true;
+    for (const mesh of [meshes.halos, meshes.cores, meshes.hearts, meshes.rings, meshes.pingA, meshes.pingB]) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of [meshes.pingA, meshes.pingB]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     // Screen positions for tap hit-testing (a few times a second is plenty).
     const now = Date.now();
     if (now - lastProject.current > 80 && getGlobePrefs().mode === "bases") {
@@ -1315,8 +1383,12 @@ function BaseMarkers({ spin }: { spin: MutableRefObject<Spin> }) {
   });
   return (
     <group>
+      <primitive object={meshes.halos} />
+      <primitive object={meshes.pingA} />
+      <primitive object={meshes.pingB} />
       <primitive object={meshes.rings} />
       <primitive object={meshes.cores} />
+      <primitive object={meshes.hearts} />
       <primitive object={meshes.pick} />
     </group>
   );

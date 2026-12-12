@@ -26,6 +26,7 @@ import {
   type Milestone,
 } from "@starglobe/data";
 import Link from "next/link";
+import { SkyAlertsControls } from "./sky-card";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 /* eslint-disable @next/next/no-img-element */
@@ -252,6 +253,11 @@ export function StarshipHubPanel({ launches, now, onPreview }: { launches: Launc
         ) : (
           <p className="text-sm text-mist">No Starship flight has a NET in the feed right now.</p>
         )}
+      </Section>
+      <Section title="LAUNCH & SKY ALERTS" accent="text-warm">
+        <div className="rounded-2xl border border-cyan/20 bg-white/[0.04] p-3">
+          <SkyAlertsControls links="starlink" compact />
+        </div>
       </Section>
       <div className="grid grid-cols-4 gap-2 text-center">
         {[

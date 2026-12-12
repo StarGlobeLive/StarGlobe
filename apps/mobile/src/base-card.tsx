@@ -5,10 +5,23 @@ import { setSelectedBase } from "./globe/globe-prefs";
 import { C, Glass, Icon, tap } from "./ui";
 
 const TIER: Record<CadenceTier, { color: string; label: string }> = {
-  major: { color: "#ffc857", label: "High cadence hub" },
-  medium: { color: "#7ef0ff", label: "Regular launches" },
-  small: { color: "#b9d3ff", label: "Small / emerging" },
+  major: { color: "#ff3b5c", label: "Major launch hub" },
+  medium: { color: "#22e58b", label: "Active launch base" },
+  small: { color: "#10d876", label: "Small / emerging base" },
 };
+
+/** Red = major hubs, green = active & emerging bases (matches the pinging beacons on the globe). */
+function Legend({ center }: { center?: boolean }) {
+  return (
+    <View style={[s.legend, center && { justifyContent: "center" }]}>
+      <View style={[s.legendDot, { backgroundColor: TIER.major.color, shadowColor: TIER.major.color }]} />
+      <Text style={s.legendText}>Major hubs</Text>
+      <Text style={s.legendText}>·</Text>
+      <View style={[s.legendDot, { backgroundColor: TIER.medium.color, shadowColor: TIER.medium.color }]} />
+      <Text style={s.legendText}>Active & emerging bases</Text>
+    </View>
+  );
+}
 
 /**
  * Launch Bases mode bottom card: the selected base (name, country, operators, cadence, rockets) with a close
@@ -33,6 +46,7 @@ export function BaseCard({ baseId, bottom, maxListHeight }: { baseId: string | n
             <View style={{ flex: 1 }}>
               <Text style={s.kicker}>ORBITAL LAUNCH BASES</Text>
               <Text style={s.title}>{LAUNCH_BASES.length} sites worldwide</Text>
+              <Legend />
             </View>
             <Pressable accessibilityRole="button" accessibilityLabel="Close the base list" onPress={() => { tap("light"); setBrowsing(false); }} style={s.close} hitSlop={8}>
               <Icon name="close" size={24} color="#fff" />
@@ -74,9 +88,12 @@ export function BaseCard({ baseId, bottom, maxListHeight }: { baseId: string | n
       <Animated.View style={[s.pillWrap, { bottom }, style]} pointerEvents="box-none">
         <Pressable accessibilityRole="button" onPress={() => { tap("light"); setBrowsing(true); }}>
           <Glass style={s.pill} intensity={60}>
-            <Icon name="location" size={16} color="#ffc857" />
+            <Icon name="location" size={16} color={TIER.major.color} />
             <Text style={s.pillText}>{LAUNCH_BASES.length} launch bases · Browse all</Text>
           </Glass>
+          <View style={s.legendBar}>
+            <Legend center />
+          </View>
         </Pressable>
       </Animated.View>
     );
@@ -96,12 +113,23 @@ export function BaseCard({ baseId, bottom, maxListHeight }: { baseId: string | n
             <Icon name="close" size={24} color="#fff" />
           </Pressable>
         </View>
-        <View style={s.facts}>
-          <Fact label="Launch company / entity" value={base.entities} />
-          <Fact label="Launches per year" value={base.launchesPerYear} accent={tier.color} />
-          <Fact label="Rockets" value={base.vehicles} />
-        </View>
-        <Text style={s.notes}>{base.notes}</Text>
+        <ScrollView style={{ maxHeight: maxListHeight }} showsVerticalScrollIndicator={false}>
+          <View style={s.facts}>
+            <Fact label="Launch company / entity" value={base.entities} />
+            <Fact label="Launches per year" value={base.launchesPerYear} accent={tier.color} />
+            <Fact label="Rockets" value={base.vehicles} />
+            <Fact label="Founded" value={base.founded} />
+            <Fact label="First orbital launch" value={base.firstOrbital} />
+            <Fact label="Notable pads" value={base.notablePads} />
+          </View>
+          <Text style={s.notes}>{base.notes}</Text>
+          {base.anecdote ? (
+            <View style={[s.lore, { borderColor: tier.color + "66" }]}>
+              <Text style={[s.loreHead, { color: tier.color }]}>✦ DID YOU KNOW</Text>
+              <Text style={s.loreText}>{base.anecdote}</Text>
+            </View>
+          ) : null}
+        </ScrollView>
         <Pressable accessibilityRole="button" onPress={() => { tap("light"); setBrowsing(true); }} style={s.browse}>
           <Icon name="list" size={16} color={C.cyan} />
           <Text style={s.browseText}>Browse all bases</Text>
@@ -135,12 +163,19 @@ const s = StyleSheet.create({
   notes: { color: "#93b0c4", fontSize: 12.5, marginTop: 10, fontStyle: "italic" },
   browse: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, marginTop: 12, height: 42, borderRadius: 14, borderWidth: 1, borderColor: "rgba(126,240,255,0.45)" },
   browseText: { color: C.cyan, fontSize: 14, fontWeight: "600" },
-  region: { color: "#ffc857", fontSize: 11, fontWeight: "800", letterSpacing: 1.6, marginBottom: 4 },
+  lore: { marginTop: 12, padding: 12, borderRadius: 16, borderWidth: 1, backgroundColor: "rgba(255,255,255,0.05)" },
+  loreHead: { fontSize: 11, fontWeight: "800", letterSpacing: 1.6 },
+  loreText: { color: "#e3eef5", fontSize: 14, lineHeight: 20, marginTop: 6 },
+  legend: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 6, flexWrap: "wrap" },
+  legendDot: { width: 10, height: 10, borderRadius: 5, shadowOpacity: 0.9, shadowRadius: 5, shadowOffset: { width: 0, height: 0 } },
+  legendBar: { alignSelf: "center", marginTop: 6, paddingHorizontal: 12, paddingBottom: 5, borderRadius: 12, backgroundColor: "rgba(4,10,20,0.6)" },
+  legendText: { color: "#c9dbe6", fontSize: 12, fontWeight: "600" },
+  region: { color: "#ff6b84", fontSize: 11, fontWeight: "800", letterSpacing: 1.6, marginBottom: 4 },
   row: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8, paddingHorizontal: 6, borderRadius: 12, minHeight: 44 },
   dot: { width: 9, height: 9, borderRadius: 5 },
   rowName: { color: "#fff", fontSize: 14, fontWeight: "600" },
   rowMeta: { color: "#93b0c4", fontSize: 12, marginTop: 1 },
   pillWrap: { position: "absolute", left: 0, right: 0, alignItems: "center", zIndex: 68 },
-  pill: { flexDirection: "row", alignItems: "center", gap: 8, height: 44, paddingHorizontal: 18, borderRadius: 22, borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,200,87,0.55)", overflow: "hidden" },
-  pillText: { color: "#ffe3a3", fontSize: 14, fontWeight: "700" },
+  pill: { flexDirection: "row", alignItems: "center", gap: 8, height: 44, paddingHorizontal: 18, borderRadius: 22, borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,59,92,0.6)", overflow: "hidden" },
+  pillText: { color: "#ffd6dd", fontSize: 14, fontWeight: "700" },
 });

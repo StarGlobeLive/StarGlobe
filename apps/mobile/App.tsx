@@ -9,7 +9,8 @@ import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./src/hub-panels"
 import { PreviewSheet } from "./src/preview-sheet";
 import { LiveHud } from "./src/live-hud";
 import { BaseCard } from "./src/base-card";
-import { getGlobePrefs, setSelectedBase, subscribeGlobePrefs } from "./src/globe/globe-prefs";
+import { getGlobePrefs, getOrbitPick, setOrbitPick, setSelectedBase, subscribeGlobePrefs, subscribeOrbitPick, type OrbitPick } from "./src/globe/globe-prefs";
+import { OrbitCard } from "./src/sky-card";
 import { Push } from "./src/ui";
 import { getInsets } from "./src/insets";
 import { AlertsPanel } from "./src/alerts-panel";
@@ -49,6 +50,7 @@ type GlobeSlotProps = {
   sites: LaunchSummary[];
   onSimulate?: () => void;
   onBaseTap?: (id: string) => void;
+  onOrbitTap?: (id: OrbitPick) => void;
 };
 
 function GlobeSlot(props: GlobeSlotProps) {
@@ -68,6 +70,7 @@ export default function App() {
   const [live, setLive] = useState<{ launch: LaunchSummary; sim: boolean } | null>(null);
   const dismissed = useRef(new Set<string>());
   const globePrefs = useSyncExternalStore(subscribeGlobePrefs, getGlobePrefs, getGlobePrefs);
+  const orbitPick = useSyncExternalStore(subscribeOrbitPick, getOrbitPick, getOrbitPick);
   const { width, height } = useWindowDimensions();
   const insets = getInsets();
 
@@ -153,6 +156,7 @@ export default function App() {
   };
   const startLive = (launch: LaunchSummary, sim: boolean) => {
     setPreview(null);
+    setOrbitPick(null);
     setSelectedId(launch.id);
     setTab(null);
     setLive({ launch, sim });
@@ -171,6 +175,7 @@ export default function App() {
   }, [live]);
   const toggle = (next: TabId) => {
     setPreview(null);
+    setOrbitPick(null);
     if (live) stopLive();
     setTab((current) => (current === next ? null : next));
   };
@@ -179,6 +184,7 @@ export default function App() {
     setSelectedId(launch.id);
     setPreview(launch);
     setTab(null);
+    setOrbitPick(null);
   };
 
   return (
@@ -200,10 +206,16 @@ export default function App() {
           }}
           onBaseTap={(id) => {
             setTab(null);
+            setOrbitPick(null);
             setSelectedBase(id);
           }}
+          onOrbitTap={() => {
+            setTab(null);
+            setPreview(null);
+          }}
           onTap={() => {
-            if (live) stopLive();
+            if (orbitPick) setOrbitPick(null);
+            else if (live) stopLive();
             else if (globePrefs.mode === "bases" && globePrefs.base && !preview && !tab) setSelectedBase(null);
             else if (preview) setPreview(null);
             else if (tab) setTab(null);
@@ -220,7 +232,10 @@ export default function App() {
         <RoundButton icon={tab === "alerts" ? "notifications" : "notifications-outline"} label="Alerts" onPress={() => toggle("alerts")} />
       </View>
       {live ? <LiveHud launch={live.launch} sim={live.sim} api={API} top={insets.top} bottom={panelBottom} onClose={stopLive} /> : null}
-      {globePrefs.mode === "bases" && !live && !preview && !tab ? (
+      {orbitPick && !live && !preview && !tab ? (
+        <OrbitCard id={orbitPick} bottom={panelBottom} maxHeight={Math.round(height * 0.46)} onClose={() => setOrbitPick(null)} />
+      ) : null}
+      {globePrefs.mode === "bases" && !live && !preview && !tab && !orbitPick ? (
         <BaseCard baseId={globePrefs.base} bottom={panelBottom} maxListHeight={Math.round(height * 0.42)} />
       ) : null}
       {preview && !live ? <PreviewSheet launch={preview} bottom={panelBottom} reduce={false} onClose={() => setPreview(null)} /> : null}

@@ -4,7 +4,7 @@ import { Component, useEffect, useMemo, useRef, useState, useSyncExternalStore, 
 import { AccessibilityInfo, Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
 import { RoundButton } from "../hud";
 import { Glass, Icon, tap } from "../ui";
-import { getGlobePrefs, hitBase, setGlobeMode, setGridLayer, subscribeGlobePrefs, type GlobeMode } from "./globe-prefs";
+import { getGlobePrefs, hitBase, hitOrbit, setGlobeMode, setOrbitPick, setGridLayer, subscribeGlobePrefs, type GlobeMode, type OrbitPick } from "./globe-prefs";
 import { FallbackGlobe } from "./fallback-globe";
 import { BASE_PITCH, GlobeScene, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
 
@@ -34,6 +34,7 @@ export function GlobeView({
   sites,
   onSimulate,
   onBaseTap,
+  onOrbitTap,
 }: {
   launches: LaunchSummary[];
   selectedId: string | null;
@@ -51,10 +52,14 @@ export function GlobeView({
   onSimulate?: () => void;
   /** A tap on a launch-base marker in Launch Bases mode. */
   onBaseTap?: (id: string) => void;
+  /** A tap on the Starlink train or the ISS dot. */
+  onOrbitTap?: (id: OrbitPick) => void;
 }) {
   const prefs = useSyncExternalStore(subscribeGlobePrefs, getGlobePrefs, getGlobePrefs);
   const baseTapRef = useRef(onBaseTap);
   baseTapRef.current = onBaseTap;
+  const orbitTapRef = useRef(onOrbitTap);
+  orbitTapRef.current = onOrbitTap;
   // Tiny label that names the globe mode for a moment after it changes.
   const modeLabel = useRef(new Animated.Value(0)).current;
   const firstMode = useRef(true);
@@ -168,8 +173,13 @@ export function GlobeView({
         touchStart.current = 0;
         if (quick) {
           const id = hitBase(gesture.x0, gesture.y0);
+          const orbit = id ? null : hitOrbit(gesture.x0, gesture.y0);
           if (id && baseTapRef.current) baseTapRef.current(id);
-          else tapRef.current?.();
+          else if (orbit) {
+            tap("select");
+            setOrbitPick(orbit);
+            orbitTapRef.current?.(orbit);
+          } else tapRef.current?.();
         }
       },
       onPanResponderTerminate: (event) => {
