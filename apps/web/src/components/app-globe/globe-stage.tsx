@@ -183,7 +183,7 @@ export default function GlobeStage({
                 className={`group relative grid h-8 w-8 place-items-center rounded-full border-[1.5px] transition-colors ${active ? mode.active : "border-transparent text-mist/80 hover:text-white"}`}
               >
                 {mode.icon}
-                <span className="pointer-events-none absolute left-10 whitespace-nowrap rounded-md bg-ink/85 px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.14em] text-white opacity-0 transition-opacity group-hover:opacity-100">
+                <span className="pointer-events-none absolute left-10 w-max whitespace-nowrap rounded-md bg-ink/85 px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.14em] text-white opacity-0 transition-opacity group-hover:opacity-100">
                   {mode.label.toUpperCase()}
                 </span>
               </button>
@@ -237,7 +237,7 @@ const MODES: { id: GlobeMode; label: string; active: string; icon: React.ReactNo
   },
   {
     id: "bases",
-    label: "Launch bases",
+    label: "World Rocket Launch Sites",
     active: "border-[#ffc857] bg-[#ffc857]/15 text-[#ffc857]",
     icon: (
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>

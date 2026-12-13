@@ -205,6 +205,15 @@ export function GlobeView({
           <GlobeScene launches={tracked} selectedId={selectedId} focusId={focusId} spin={spin} reduce={reduce} replayLaunch={watching && !reduce ? selected : null} sites={sites} baseId={prefs.mode === "bases" ? prefs.base : null} />
         </Canvas>
         <View style={StyleSheet.absoluteFill} {...responder.panHandlers} />
+        {/* Mode name pill: sits on the stage (not inside the narrow button rail) so the text stays on one horizontal line. */}
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.modeTag, { top: zoomTop + MODE_TAG_TOP, opacity: modeLabel, borderColor: MODES.find((mode) => mode.id === prefs.mode)?.ring ?? "transparent" }]}
+        >
+          <Text numberOfLines={1} style={[styles.modeTagText, { color: MODES.find((mode) => mode.id === prefs.mode)?.ring }]}>
+            {MODES.find((mode) => mode.id === prefs.mode)?.label.toUpperCase()}
+          </Text>
+        </Animated.View>
         <View style={[styles.zoom, { top: zoomTop }]} pointerEvents="box-none">
           <RoundButton icon="add" label="Zoom in" onPress={() => zoomBy(0.72)} />
           <RoundButton icon="remove" label="Zoom out" onPress={() => zoomBy(1.4)} />
@@ -245,9 +254,6 @@ export function GlobeView({
                 );
               })}
             </Glass>
-            <Animated.View pointerEvents="none" style={[styles.modeTag, { opacity: modeLabel }]}>
-              <Text style={[styles.modeTagText, { color: MODES.find((mode) => mode.id === prefs.mode)?.ring }]}>{MODES.find((mode) => mode.id === prefs.mode)?.label.toUpperCase()}</Text>
-            </Animated.View>
           </View>
           {onSimulate ? <RoundButton icon="rocket-outline" label="Simulate live launch" color="#ffc78a" onPress={onSimulate} /> : null}
         </View>
@@ -259,13 +265,16 @@ export function GlobeView({
 const MODES: { id: GlobeMode; label: string; icon: string; ring: string; fill: string }[] = [
   { id: "realistic", label: "Realistic", icon: "earth", ring: "#8fe3ff", fill: "rgba(143,227,255,0.16)" },
   { id: "holographic", label: "Holographic 3D", icon: "planet-outline", ring: "#5ff6ff", fill: "rgba(60,240,255,0.16)" },
-  { id: "bases", label: "Launch bases", icon: "location-outline", ring: "#ffc857", fill: "rgba(255,200,87,0.16)" },
+  { id: "bases", label: "World Rocket Launch Sites", icon: "location-outline", ring: "#ffc857", fill: "rgba(255,200,87,0.16)" },
 ];
+
+// Vertical offset of the mode pill from the top of the left rail, centred on the globe-mode buttons.
+const MODE_TAG_TOP = 4 * (40 + 8) + 3 + 34 + 2 + 17 - 13;
 
 const styles = StyleSheet.create({
   modes: { width: 40, borderRadius: 20, paddingVertical: 3, alignItems: "center", gap: 2, borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(126,240,255,0.4)" },
   mode: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: "transparent" },
-  modeTag: { position: "absolute", left: 48, top: 40, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10, backgroundColor: "rgba(3,6,12,0.72)" },
+  modeTag: { position: "absolute", left: 62, height: 26, justifyContent: "center", paddingHorizontal: 9, borderRadius: 13, borderWidth: StyleSheet.hairlineWidth, backgroundColor: "rgba(3,6,12,0.82)" },
   modeTagText: { fontSize: 11, fontWeight: "800", letterSpacing: 1.6 },
   stage: { overflow: "hidden", backgroundColor: "#03060c" },
   zoom: { position: "absolute", left: 14, gap: 8 },
