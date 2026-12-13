@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { isUpcoming, pickLiveLaunch, type LaunchSummary } from "@starglobe/data";
 import { fallbackUpcoming } from "@starglobe/data/fallback";
 import * as SplashScreen from "expo-splash-screen";
@@ -59,6 +60,9 @@ function GlobeSlot(props: GlobeSlotProps) {
   return <GlobeView {...props} />;
 }
 
+const CATALOG_CACHE = "starglobe:catalog:v1";
+const WORLD_CACHE = "starglobe:world:v1";
+
 export default function App() {
   const [tab, setTab] = useState<TabId | null>(null);
   const [launches, setLaunches] = useState<LaunchSummary[]>(fallbackUpcoming);
@@ -78,13 +82,27 @@ export default function App() {
     SplashScreen.hideAsync().catch(() => undefined);
   }, []);
 
+  // Launch data is cached offline (AsyncStorage): the last good catalog shows at once and keeps the countdown
+  // working without a network; a fresh fetch replaces it when it arrives.
   useEffect(() => {
     let cancelled = false;
+    let fresh = false;
+    AsyncStorage.getItem(CATALOG_CACHE)
+      .then((raw) => {
+        if (cancelled || fresh || !raw) return;
+        const cached = JSON.parse(raw) as unknown;
+        if (Array.isArray(cached) && cached.length) setLaunches(cached as LaunchSummary[]);
+      })
+      .catch(() => undefined);
     fetch(`${API}/api/catalog`)
       .then((response) => response.json())
       .then((catalog: { launches?: LaunchSummary[] }) => {
         if (cancelled) return;
-        if (Array.isArray(catalog.launches) && catalog.launches.length) setLaunches(catalog.launches);
+        if (Array.isArray(catalog.launches) && catalog.launches.length) {
+          fresh = true;
+          setLaunches(catalog.launches);
+          AsyncStorage.setItem(CATALOG_CACHE, JSON.stringify(catalog.launches)).catch(() => undefined);
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -94,10 +112,24 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
+    let fresh = false;
+    const recent = (list: LaunchSummary[]) => list.filter((launch) => Date.parse(launch.net) > Date.now() - 45 * 86400000).slice(0, 200);
+    AsyncStorage.getItem(WORLD_CACHE)
+      .then((raw) => {
+        if (cancelled || fresh || !raw) return;
+        const cached = JSON.parse(raw) as unknown;
+        if (Array.isArray(cached)) setWorld(recent(cached as LaunchSummary[]));
+      })
+      .catch(() => undefined);
     fetch(`${API}/api/world`)
       .then((response) => response.json())
       .then((data: { launches?: LaunchSummary[] }) => {
-        if (!cancelled && Array.isArray(data.launches)) setWorld(data.launches.filter((launch) => Date.parse(launch.net) > Date.now() - 45 * 86400000).slice(0, 200));
+        if (!cancelled && Array.isArray(data.launches)) {
+          fresh = true;
+          const list = recent(data.launches);
+          setWorld(list);
+          AsyncStorage.setItem(WORLD_CACHE, JSON.stringify(list)).catch(() => undefined);
+        }
       })
       .catch(() => undefined);
     return () => {

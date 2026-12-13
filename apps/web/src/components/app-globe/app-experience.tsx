@@ -224,12 +224,24 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
 
   useEffect(() => {
     let cancelled = false;
+    // The last good catalog is kept in localStorage so the countdown still works offline.
     fetch("/api/catalog")
       .then((response) => response.json())
       .then((catalog: { launches?: LaunchSummary[] }) => {
-        if (!cancelled && Array.isArray(catalog.launches) && catalog.launches.length) setLaunches(catalog.launches);
+        if (!cancelled && Array.isArray(catalog.launches) && catalog.launches.length) {
+          setLaunches(catalog.launches);
+          try {
+            localStorage.setItem("starglobe:catalog:v1", JSON.stringify(catalog.launches));
+          } catch {}
+        }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (cancelled) return;
+        try {
+          const cached = JSON.parse(localStorage.getItem("starglobe:catalog:v1") ?? "null") as unknown;
+          if (Array.isArray(cached) && cached.length) setLaunches(cached as LaunchSummary[]);
+        } catch {}
+      });
     return () => {
       cancelled = true;
     };

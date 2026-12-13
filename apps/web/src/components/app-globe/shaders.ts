@@ -556,3 +556,54 @@ export const sparkFragment = /* glsl */ `
     gl_FragColor = vec4(vColor.rgb * (a * vColor.a), 1.0);
   }
 `;
+
+/** Deep-zoom satellite tile patch, lit like the globe (same sun, twilight, night and city lights) and faded by altitude. */
+export const tileVertex = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vPosW;
+  void main() {
+    vUv = uv;
+    vec4 world = modelMatrix * vec4(position, 1.0);
+    vPosW = world.xyz;
+    gl_Position = projectionMatrix * viewMatrix * world;
+  }
+`;
+
+export const tileFragment = /* glsl */ `
+  precision highp float;
+  uniform sampler2D uMap;
+  uniform sampler2D uLights;
+  uniform vec3 uSun;
+  uniform vec3 uMode;
+  uniform vec3 uCenter;
+  uniform float uRadius;
+  uniform float uFade;
+  varying vec2 vUv;
+  varying vec3 vPosW;
+  const float PI = 3.14159265;
+  vec3 aces(vec3 x) {
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+  }
+  void main() {
+    vec3 N = normalize(vPosW);
+    vec3 L = normalize(uSun);
+    float ndl = dot(N, L);
+    // Sentinel-2 mosaics are brighter than the Blue Marble globe map; tone them down so the patch blends in.
+    vec3 albedo = texture2D(uMap, vUv).rgb * 0.8;
+    float dayMask = smoothstep(-0.12, 0.16, ndl);
+    vec3 sunCol = mix(vec3(1.0, 0.46, 0.2), vec3(1.0, 0.97, 0.93), smoothstep(-0.02, 0.32, ndl)) * 2.6;
+    float lit = max(ndl, 0.0) * smoothstep(-0.04, 0.12, ndl);
+    vec3 color = albedo * sunCol * lit;
+    color += (albedo * vec3(0.13, 0.17, 0.3) + vec3(0.004, 0.009, 0.022)) * (1.0 - dayMask);
+    vec2 guv = vec2(fract(atan(N.z, -N.x) / (2.0 * PI)), asin(clamp(N.y, -1.0, 1.0)) / PI + 0.5);
+    float lights = texture2D(uLights, guv).r;
+    float nightAmt = 1.0 - smoothstep(-0.16, 0.06, ndl);
+    color += mix(vec3(1.0, 0.55, 0.22), vec3(1.0, 0.86, 0.62), lights) * pow(lights, 1.4) * 1.5 * nightAmt;
+    color += vec3(1.0, 0.42, 0.14) * exp(-pow(ndl / 0.1, 2.0)) * 0.07;
+    vec3 col = pow(aces(color * 1.05), vec3(1.0 / 2.2));
+    // Fade with altitude (uFade), in the realistic and launch-sites looks only, and toward the patch edge.
+    float edge = 1.0 - smoothstep(uRadius * 0.6, uRadius, length(N - uCenter));
+    gl_FragColor = vec4(col, uFade * edge * clamp(uMode.x + uMode.z, 0.0, 1.0));
+  }
+`;
+

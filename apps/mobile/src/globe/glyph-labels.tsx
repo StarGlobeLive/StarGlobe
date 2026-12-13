@@ -364,7 +364,8 @@ export function GeoLabels({ spin, launches }: { spin: MutableRefObject<Spin>; la
     const state = spin.current;
     if (!state.ready) return;
     const cam = camera as THREE.PerspectiveCamera;
-    const dist = Math.max(1.2, state.dist);
+    // True distance: below ~700 km every label drops behind the horizon test, so the close-up view stays clean.
+    const dist = Math.max(1.0005, state.dist);
     const zoom = dist / Math.max(1, state.baseDist);
     const u = material.uniforms;
     u.uView!.value.set(size.width, size.height);

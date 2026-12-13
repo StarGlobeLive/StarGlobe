@@ -2,9 +2,10 @@
 
 import { Canvas } from "@react-three/fiber";
 import type { LaunchSummary } from "@starglobe/data";
-import React, { useRef, useState, useSyncExternalStore, type PointerEvent, type WheelEvent } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type WheelEvent } from "react";
 import { getGlobePrefs, hitBase, hitOrbit, setGlobeMode, setOrbitPick, setGridLayer, subscribeGlobePrefs, type GlobeMode, type OrbitPick } from "./globe-prefs";
-import { BASE_PITCH, GlobeScene, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
+import { BASE_PITCH, GlobeScene, MIN_DIST, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
+import { TILE_CREDIT, getTileCredit, subscribeTileCredit } from "./tiles";
 
 /** The app's globe (same scene as the iPhone app) with web gestures: drag, pinch and wheel zoom. */
 export default function GlobeStage({
@@ -35,6 +36,15 @@ export default function GlobeStage({
   onOrbitTap?: (id: OrbitPick) => void;
 }) {
   const prefs = useSyncExternalStore(subscribeGlobePrefs, getGlobePrefs, getGlobePrefs);
+  const tileCredit = useSyncExternalStore(subscribeTileCredit, getTileCredit, () => false);
+  // Battery: stop rendering while the tab is hidden.
+  const [awake, setAwake] = useState(true);
+  useEffect(() => {
+    const update = () => setAwake(document.visibilityState !== "hidden");
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, []);
   const tapInfo = useRef({ t: 0, x: 0, y: 0, multi: false });
   const [clouds, setClouds] = useState(cloudLayerOn);
   const spin = useRef<Spin>({ yaw: 0.4, pitch: BASE_PITCH, dist: 7, dragging: false, hold: false, holdUntil: 0, lastTouch: 0, baseDist: 7, ready: false });
@@ -56,9 +66,10 @@ export default function GlobeStage({
     const d = n >= 2 ? Math.hypot(list[0]!.x - list[1]!.x, list[0]!.y - list[1]!.y) : 0;
     return { n, x, y, d };
   };
-  const clampDist = (value: number) => Math.max(1.9, Math.min(spin.current.baseDist * 1.12, value));
+  const clampDist = (value: number) => Math.max(MIN_DIST, Math.min(spin.current.baseDist * 1.12, value));
+  // Zoom scales the altitude (not the distance to the Earth's centre), so it stays controllable down to the pads.
   const zoomBy = (factor: number) => {
-    spin.current.dist = clampDist(spin.current.dist * factor);
+    spin.current.dist = clampDist(1 + (spin.current.dist - 1) * factor);
     spin.current.lastTouch = Date.now();
   };
 
@@ -85,10 +96,10 @@ export default function GlobeStage({
     state.lastTouch = Date.now();
     const height = box.current?.clientHeight || window.innerHeight;
     // Radians per pixel at the front surface, so the globe follows the finger.
-    const perPx = (2 * Math.max(0.2, state.dist - 1) * Math.tan((38 / 2) * (Math.PI / 180))) / Math.max(1, height);
+    const perPx = (2 * Math.max(0.001, state.dist - 1) * Math.tan((38 / 2) * (Math.PI / 180))) / Math.max(1, height);
     state.yaw -= (g.x - prev.x) * perPx;
     state.pitch -= (g.y - prev.y) * perPx;
-    if (g.n >= 2 && g.d > 1 && prev.d > 1) state.dist = clampDist(state.dist * (prev.d / g.d));
+    if (g.n >= 2 && g.d > 1 && prev.d > 1) state.dist = clampDist(1 + (state.dist - 1) * (prev.d / g.d));
     gesture.current = g;
   };
   const onUp = (event: PointerEvent<HTMLDivElement>) => {
@@ -128,17 +139,21 @@ export default function GlobeStage({
     >
       <Canvas
         dpr={[1, 2]}
+        frameloop={awake ? "always" : "never"}
         camera={{ position: [0.2, 3, 6.5], fov: 38, near: 0.05, far: 60 }}
         gl={{ antialias: true, alpha: false, powerPreference: "high-performance" }}
         onCreated={({ gl }) => gl.setClearColor("#03060c")}
       >
         <GlobeScene launches={launches} selectedId={selectedId} focusId={focusId} spin={spin} reduce={reduce} replayLaunch={replayLaunch} sites={sites} baseId={prefs.mode === "bases" ? prefs.base : null} />
       </Canvas>
+      {tileCredit ? (
+        <div className="pointer-events-none absolute right-3 top-[78px] max-w-[240px] rounded-md bg-ink/60 px-2 py-1 text-right text-[10px] leading-tight text-mist/90 md:right-5">{TILE_CREDIT}</div>
+      ) : null}
       <div className="absolute left-3 top-[76px] flex flex-col gap-2 md:left-5" onPointerDown={(event) => event.stopPropagation()}>
-        <button type="button" aria-label="Zoom in" onClick={() => zoomBy(0.72)} className="grid h-9 w-9 place-items-center rounded-full border border-cyan/70 bg-ink/70 text-xl leading-none text-cyan backdrop-blur hover:bg-ink">
+        <button type="button" aria-label="Zoom in" onClick={() => zoomBy(0.6)} className="grid h-9 w-9 place-items-center rounded-full border border-cyan/70 bg-ink/70 text-xl leading-none text-cyan backdrop-blur hover:bg-ink">
           +
         </button>
-        <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1.4)} className="grid h-9 w-9 place-items-center rounded-full border border-cyan/70 bg-ink/70 text-xl leading-none text-cyan backdrop-blur hover:bg-ink">
+        <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1.65)} className="grid h-9 w-9 place-items-center rounded-full border border-cyan/70 bg-ink/70 text-xl leading-none text-cyan backdrop-blur hover:bg-ink">
           −
         </button>
         <button

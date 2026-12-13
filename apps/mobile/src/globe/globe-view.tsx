@@ -1,12 +1,13 @@
 import { Canvas } from "@react-three/fiber";
 import { type LaunchSummary } from "@starglobe/data";
 import { Component, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { AccessibilityInfo, Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
+import { AccessibilityInfo, Animated, AppState, PanResponder, Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
 import { RoundButton } from "../hud";
 import { Glass, Icon, tap } from "../ui";
 import { getGlobePrefs, hitBase, hitOrbit, setGlobeMode, setOrbitPick, setGridLayer, subscribeGlobePrefs, type GlobeMode, type OrbitPick } from "./globe-prefs";
 import { FallbackGlobe } from "./fallback-globe";
-import { BASE_PITCH, GlobeScene, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
+import { BASE_PITCH, GlobeScene, MIN_DIST, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
+import { TILE_CREDIT, getTileCredit, subscribeTileCredit } from "./tiles";
 
 class GlobeBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -101,11 +102,19 @@ export function GlobeView({
     return () => clearTimeout(timer);
   }, []);
 
+  // Zoom scales the altitude (not the distance to the Earth's centre), so it stays controllable down to the pads.
   const zoomBy = (factor: number) => {
     const state = spin.current;
-    state.dist = Math.max(1.9, Math.min(state.baseDist * 1.12, state.dist * factor));
+    state.dist = Math.max(MIN_DIST, Math.min(state.baseDist * 1.12, 1 + (state.dist - 1) * factor));
     state.lastTouch = Date.now();
   };
+  const tileCredit = useSyncExternalStore(subscribeTileCredit, getTileCredit, getTileCredit);
+  // Battery: stop rendering while the app is in the background.
+  const [awake, setAwake] = useState(AppState.currentState !== "background");
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (next) => setAwake(next === "active"));
+    return () => sub.remove();
+  }, []);
 
   // One finger rotates, two fingers pinch-zoom (and rotate with the midpoint) at the same time.
   const gesture = useRef({ n: 0, x: 0, y: 0, d: 0 });
@@ -145,11 +154,11 @@ export function GlobeView({
       state.dragging = true;
       state.lastTouch = Date.now();
       // Radians of globe rotation per screen pixel at the front surface; the globe follows the fingers.
-      const perPx = (2 * Math.max(0.2, state.dist - 1) * Math.tan((38 / 2) * (Math.PI / 180))) / Math.max(1, height);
+      const perPx = (2 * Math.max(0.001, state.dist - 1) * Math.tan((38 / 2) * (Math.PI / 180))) / Math.max(1, height);
       state.yaw -= (g.x - prev.x) * perPx;
       state.pitch -= (g.y - prev.y) * perPx;
       if (g.n >= 2 && g.d > 1 && prev.d > 1) {
-        state.dist = Math.max(1.9, Math.min(state.baseDist * 1.12, state.dist * (prev.d / g.d)));
+        state.dist = Math.max(MIN_DIST, Math.min(state.baseDist * 1.12, 1 + (state.dist - 1) * (prev.d / g.d)));
       }
       gesture.current = g;
     };
@@ -196,6 +205,7 @@ export function GlobeView({
       <View style={[styles.stage, { width, height }]}>
         <Canvas
           style={{ flex: 1 }}
+          frameloop={awake ? "always" : "never"}
           camera={{ position: [0.2, 3, 6.5], fov: 38, near: 0.05, far: 60 }}
           gl={{ antialias: Platform.OS === "web", alpha: false, powerPreference: "high-performance" }}
           onCreated={({ gl }) => {
@@ -214,9 +224,14 @@ export function GlobeView({
             {MODES.find((mode) => mode.id === prefs.mode)?.label.toUpperCase()}
           </Text>
         </Animated.View>
+        {tileCredit ? (
+          <Text pointerEvents="none" numberOfLines={2} style={[styles.credit, { top: zoomTop + 2 }]}>
+            {TILE_CREDIT}
+          </Text>
+        ) : null}
         <View style={[styles.zoom, { top: zoomTop }]} pointerEvents="box-none">
-          <RoundButton icon="add" label="Zoom in" onPress={() => zoomBy(0.72)} />
-          <RoundButton icon="remove" label="Zoom out" onPress={() => zoomBy(1.4)} />
+          <RoundButton icon="add" label="Zoom in" onPress={() => zoomBy(0.6)} />
+          <RoundButton icon="remove" label="Zoom out" onPress={() => zoomBy(1.65)} />
           <RoundButton
             icon={clouds ? "cloud" : "cloud-outline"}
             label={clouds ? "Hide clouds" : "Show clouds"}
@@ -277,6 +292,7 @@ const styles = StyleSheet.create({
   modeTag: { position: "absolute", left: 62, height: 26, justifyContent: "center", paddingHorizontal: 9, borderRadius: 13, borderWidth: StyleSheet.hairlineWidth, backgroundColor: "rgba(3,6,12,0.82)" },
   modeTagText: { fontSize: 11, fontWeight: "800", letterSpacing: 1.6 },
   stage: { overflow: "hidden", backgroundColor: "#03060c" },
+  credit: { position: "absolute", right: 10, maxWidth: 210, paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, backgroundColor: "rgba(3,6,12,0.6)", color: "rgba(214,232,242,0.8)", fontSize: 9, lineHeight: 12, textAlign: "right" },
   zoom: { position: "absolute", left: 14, gap: 8 },
   zoomButton: {
     width: 36,

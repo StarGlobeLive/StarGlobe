@@ -21,10 +21,14 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type MutableRefObject, type RefObject } from "react";
 import * as THREE from "three";
 import { decimateTrack, latLonToVec, lerpAngle, viewAngles } from "./math";
+import { SatelliteTiles } from "./tiles";
 import { atmosFragment, atmosVertex, billVertex, cloudFragment, cloudVertex, earthFragment, earthVertex, moonFragment, skyFragment, skyVertex, ghostFragment, starFragment, starVertex, sparkFragment, sparkVertex, sunGlowFragment, trailFragment, trailVertex } from "./shaders";
 
 const ALT = 4.6;
 const earthAsset = require("../../assets/textures/earth.jpg") as number;
+const earth2kAsset = require("../../assets/textures/earth-2k.jpg") as number;
+const relief2kAsset = require("../../assets/textures/relief-2k.jpg") as number;
+const lights2kAsset = require("../../assets/textures/lights-2k.jpg") as number;
 const reliefAsset = require("../../assets/textures/relief.jpg") as number;
 const geoAsset = require("../../assets/textures/geo.png") as number;
 const earth8kAsset = require("../../assets/textures/earth-8k.jpg") as number;
@@ -46,6 +50,12 @@ export type Spin = {
 };
 
 export const BASE_PITCH = 1.15;
+/** Closest camera distance from the Earth centre in Earth radii: 1.0025 = ~16 km above the surface. */
+export const MIN_DIST = 1.0025;
+/** Below the old 1.9-radii floor, markers shrink with altitude so they stay pad-sized up close. */
+export function nearScale(dist: number) {
+  return Math.min(1, Math.max(0.0005, (dist - 1) / 0.9));
+}
 const lineUniform = { value: 0 };
 /** The cinematic intro plays once per app launch (module scope), and any touch skips it. */
 let introPlayed = false;
@@ -133,7 +143,11 @@ function Earth() {
   // whenever the GPU allows 8192 textures. Phones keep the 4K day map to stay light on memory.
   const hiRes = useMemo(() => {
     const max = gl.capabilities?.maxTextureSize ?? 4096;
-    return { earth: max >= 8192 && Math.min(size.width, size.height) >= 700, geo: max >= 8192 };
+    // Low-memory devices (navigator.deviceMemory where the platform reports it, or a small GPU) stay on lighter maps.
+    const mem = typeof navigator !== "undefined" ? (navigator as { deviceMemory?: number }).deviceMemory : undefined;
+    const tiny = max < 4096 || (mem !== undefined && mem <= 2);
+    const lite = tiny || (mem !== undefined && mem < 4);
+    return { earth: !lite && max >= 8192 && Math.min(size.width, size.height) >= 700, geo: !lite && max >= 8192, tiny };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gl]);
   const [material, cloudMaterial] = useMemo(() => {
@@ -170,36 +184,70 @@ function Earth() {
 
   useEffect(() => {
     let alive = true;
-    Promise.all([loadBest(hiRes.earth ? earth8kAsset : null, earthAsset, true, 8), loadTexture(reliefAsset, false, 8), loadBest(hiRes.geo ? geo8kAsset : null, geoAsset, false, 8), loadTexture(lightsAsset, false), loadTexture(cloudsAsset, false)])
-      .then(([earth, relief, geo, lights, clouds]) => {
-        if (!alive) return;
+    let full = false;
+    let quick: THREE.Texture[] = [];
+    // Progressive: small 2K day/relief/lights maps first so the globe appears fast, then the full set swaps in.
+    const first = Promise.all([loadTexture(earth2kAsset, true, 4), loadTexture(relief2kAsset, false, 4), loadTexture(lights2kAsset, false)])
+      .then(([earth, relief, lights]) => {
+        if (!alive || full) {
+          earth.dispose();
+          relief.dispose();
+          lights.dispose();
+          return;
+        }
+        quick = [earth, relief, lights];
         material.uniforms.uEarth!.value = earth;
         material.uniforms.uRelief!.value = relief;
-        material.uniforms.uGeo!.value = geo;
         material.uniforms.uLights!.value = lights;
+        material.uniforms.uHasMap!.value = 1;
+      })
+      .catch(() => undefined);
+    first
+      .then(() =>
+        Promise.all([
+          hiRes.tiny ? Promise.resolve(null) : loadBest(hiRes.earth ? earth8kAsset : null, earthAsset, true, 8),
+          hiRes.tiny ? Promise.resolve(null) : loadTexture(reliefAsset, false, 8),
+          loadBest(hiRes.geo ? geo8kAsset : null, geoAsset, false, 8),
+          hiRes.tiny ? Promise.resolve(null) : loadTexture(lightsAsset, false),
+          loadTexture(cloudsAsset, false),
+        ]),
+      )
+      .then(([earth, relief, geo, lights, clouds]) => {
+        if (!alive) return;
+        full = true;
+        if (earth) material.uniforms.uEarth!.value = earth;
+        if (relief) material.uniforms.uRelief!.value = relief;
+        material.uniforms.uGeo!.value = geo;
+        if (lights) material.uniforms.uLights!.value = lights;
         clouds.wrapS = THREE.RepeatWrapping;
         clouds.needsUpdate = true;
         material.uniforms.uClouds!.value = clouds;
         cloudMaterial.uniforms.uClouds!.value = clouds;
         material.uniforms.uHasMap!.value = 1;
+        // Free the quick 2K copies that were replaced.
+        const inUse = new Set([material.uniforms.uEarth!.value, material.uniforms.uRelief!.value, material.uniforms.uLights!.value]);
+        for (const texture of quick) if (!inUse.has(texture)) texture.dispose();
       })
       .catch(() => {
-        material.uniforms.uHasMap!.value = 0;
+        if (!quick.length) material.uniforms.uHasMap!.value = 0;
       });
     return () => {
       alive = false;
     };
   }, [material, cloudMaterial, hiRes]);
 
-  useFrame(({ clock }, delta) => {
+  useFrame(({ clock, camera }, delta) => {
     easePrefs(clock.elapsedTime, delta);
     material.uniforms.uTime!.value = clock.elapsedTime;
+    // Clouds clear away below ~700 km so the deep-zoom imagery stays visible.
+    const alt = camera.position.length() - 1;
+    const clear = Math.min(1, Math.max(0, (alt - 0.03) / 0.08));
     cloudMaterial.uniforms.uTime!.value = clock.elapsedTime;
     cloudUniform.value += (cloudTarget - cloudUniform.value) * (1 - Math.pow(0.02, Math.min(delta, 0.1)));
     // The shell fades in only once the real cloud map is loaded.
     // Clouds belong to the realistic look only.
-    material.uniforms.uCloudAmt!.value = cloudUniform.value * modeUniform.value.x;
-    cloudMaterial.uniforms.uAmt!.value = cloudUniform.value * modeUniform.value.x * (material.uniforms.uHasMap!.value as number);
+    material.uniforms.uCloudAmt!.value = cloudUniform.value * modeUniform.value.x * clear;
+    cloudMaterial.uniforms.uAmt!.value = cloudUniform.value * modeUniform.value.x * clear * (material.uniforms.uHasMap!.value as number);
   });
 
   return (
@@ -211,6 +259,7 @@ function Earth() {
       <mesh material={cloudMaterial} scale={1.007} renderOrder={-1}>
         <sphereGeometry args={[1, 96, 64]} />
       </mesh>
+      <SatelliteTiles uniforms={material.uniforms} />
     </group>
   );
 }
@@ -369,7 +418,7 @@ function SunBodies({ spin }: { spin: MutableRefObject<Spin> }) {
     const state = spin.current;
     if (!state.ready) return;
     const cam = camera as THREE.PerspectiveCamera;
-    const dist = Math.max(1.2, state.dist);
+    const dist = Math.max(1.0005, state.dist);
     const cx = cam.position.x / dist;
     const cy = cam.position.y / dist;
     const cz = cam.position.z / dist;
@@ -506,7 +555,7 @@ function PadMarker({ launch, spin }: { launch: LaunchSummary; spin: MutableRefOb
   const color = vehicleHue(launch.vehicle.family) === "red" ? "#ffb35c" : "#7ef0ff";
   useFrame(() => {
     const state = spin.current;
-    const scale = Math.max(0.55, Math.min(1.9, state.dist / Math.max(1, state.baseDist || 3.5)));
+    const scale = Math.max(0.55, Math.min(1.9, state.dist / Math.max(1, state.baseDist || 3.5))) * nearScale(state.dist);
     inner.current?.scale.setScalar(scale * 0.9);
   });
   return (
@@ -1029,20 +1078,26 @@ function Rig({
       // Idle: glide back to the base view and keep turning. The globe is geo-fixed and the sun is real, so
       // the camera orbits westward (yaw decreasing): continents travel left to right, as Earth turns eastward.
       state.hold = false;
-      // Keep the user's zoom for 20 s after the last touch (rotation already resumes after 2 s), then ease back.
-      if (now - state.lastTouch > 20000) {
+      // Keep the user's zoom for 20 s after the last touch (60 s when zoomed in close), then ease back.
+      if (now - state.lastTouch > (state.dist < 1.9 ? 60000 : 20000)) {
         const back = 1 - Math.pow(0.18, delta);
         state.dist += (base - state.dist) * back;
         state.pitch += (BASE_PITCH - state.pitch) * back;
       }
-      if (!reduce) state.yaw -= delta * 0.12;
+      if (!reduce) state.yaw -= delta * 0.12 * nearScale(state.dist);
     }
-    state.dist = Math.max(1.9, Math.min(intro.current.active ? base * 2.1 : base * 1.12, state.dist));
+    state.dist = Math.max(MIN_DIST, Math.min(intro.current.active ? base * 2.1 : base * 1.12, state.dist));
     const dist = state.dist;
     const pitch = Math.max(0.34, Math.min(2.2, state.pitch));
     state.pitch = pitch;
     camera.position.set(dist * Math.sin(pitch) * Math.sin(state.yaw), dist * Math.cos(pitch), dist * Math.sin(pitch) * Math.cos(state.yaw));
     camera.lookAt(0, 0, 0);
+    // Near plane follows the altitude so the surface never clips when zoomed down to the pads.
+    const near = Math.max(0.0004, Math.min(0.05, (dist - 1) * 0.3));
+    if (Math.abs(cam.near - near) > near * 0.05) {
+      cam.near = near;
+      cam.updateProjectionMatrix();
+    }
     const zoom = dist / base;
     lineUniform.value = Math.max(0, Math.min(1, (1 - zoom) / 0.6));
   });
@@ -1227,7 +1282,7 @@ function LiveSites({ sites, spin }: { sites: LaunchSummary[]; spin: MutableRefOb
   useFrame(({ clock }) => {
     if (!data.length) return;
     const state = spin.current;
-    const zoom = Math.max(0.55, Math.min(1.9, state.dist / Math.max(1, state.baseDist || 3.5)));
+    const zoom = Math.max(0.55, Math.min(1.9, state.dist / Math.max(1, state.baseDist || 3.5))) * nearScale(state.dist);
     const t = clock.elapsedTime;
     data.forEach((item, index) => {
       const phase = (t * item.speed * 0.5 + item.offset) % 1;
@@ -1332,7 +1387,7 @@ function BaseMarkers({ spin }: { spin: MutableRefObject<Spin> }) {
     (meshes.pingA.material as THREE.MeshBasicMaterial).opacity = w;
     (meshes.pingB.material as THREE.MeshBasicMaterial).opacity = w;
     const state = spin.current;
-    const zoom = Math.max(0.7, Math.min(1.9, state.dist / Math.max(1, state.baseDist || 3.5)));
+    const zoom = Math.max(0.7, Math.min(1.9, state.dist / Math.max(1, state.baseDist || 3.5))) * nearScale(state.dist);
     const t = clock.elapsedTime;
     const selected = getGlobePrefs().base;
     data.forEach((item, index) => {
