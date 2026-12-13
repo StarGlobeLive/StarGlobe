@@ -189,7 +189,40 @@ export function replayKind(launch: Pick<LaunchSummary, "name" | "missionDescript
   return "falcon-9-asds";
 }
 
-export function replayProfileFor(launch: Pick<LaunchSummary, "name" | "missionDescription" | "vehicle">): ReplayProfile {
+/** Flight Log replay: the standard Starship profile cut to how the flight really ended. */
+function starshipFromHint(hint: NonNullable<LaunchSummary["replayHint"]>): ReplayProfile {
+  const base = starship(hint.boosterReturn === "catch");
+  const end = Math.max(30, Math.min(base.durationSec, hint.endSec));
+  const events = base.events
+    .filter((event) => event.tSec < end - 4 && event.id !== "ship-end")
+    .filter((event) => hint.boosterReturn !== "none" || !["hot-staging", "sep", "meco", "boostback", "touchdown", "catch"].includes(event.id))
+    .map((event) =>
+      event.id === "touchdown" && hint.boosterReturn === "lost"
+        ? { ...event, label: "Booster lost", callout: "Booster lost before a controlled splashdown" }
+        : event,
+    );
+  events.push({ id: "ship-end", tSec: end, label: hint.shipEnd === "catch" ? "Catch" : hint.shipEnd === "splash" ? "Splashdown" : "End", callout: hint.shipEndLabel });
+  let keyframes = base.keyframes.filter((frame) => frame.tSec < end);
+  if (hint.peakKm != null) {
+    const scale = hint.peakKm / Math.max(1, Math.max(...keyframes.map((frame) => frame.altKm)));
+    keyframes = keyframes.map((frame) => ({ ...frame, altKm: frame.altKm * Math.min(1, scale) }));
+  }
+  const last = keyframes[keyframes.length - 1]!;
+  const landed = hint.shipEnd !== "lost" && end >= base.durationSec - 1;
+  keyframes.push({ tSec: end, altKm: landed ? 0 : hint.peakKm ?? last.altKm, speedKmh: landed ? 0 : last.speedKmh });
+  return {
+    ...base,
+    label: hint.shipEnd === "catch" ? "Starship ship catch" : base.label,
+    durationSec: end,
+    separationSec: hint.boosterReturn === "none" ? end + 1 : base.separationSec,
+    boosterReturn: hint.boosterReturn === "catch" ? "catch" : "splash",
+    keyframes,
+    events,
+  };
+}
+
+export function replayProfileFor(launch: Pick<LaunchSummary, "name" | "missionDescription" | "vehicle"> & { replayHint?: LaunchSummary["replayHint"] }): ReplayProfile {
+  if (launch.replayHint && launch.vehicle.family === "starship") return starshipFromHint(launch.replayHint);
   const id = replayKind(launch);
   if (id === "falcon-9-rtls") return FALCON_RTLS;
   if (id === "falcon-heavy") return FALCON_HEAVY;

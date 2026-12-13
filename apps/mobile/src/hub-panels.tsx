@@ -1,6 +1,20 @@
 import {
   blockEvolution,
   DIAGRAMS,
+  flightLog,
+  flightLogLaunch,
+  formatThrust,
+  formatTonnes,
+  hardware,
+  HARDWARE_STATUS,
+  hardwareSources,
+  hardwareStats,
+  nextFlightNote,
+  rocketCompareSvg,
+  rockets,
+  STAGE_RESULT_LABEL,
+  type FlightLogEntry,
+  type HardwareItem,
   flightUpdates,
   formatWhen,
   hubImageUrl,
@@ -84,8 +98,147 @@ function Badge({ flight }: { flight: HubFlight }) {
   return <Text style={[s.badge, { color, borderColor: color }]}>{OUTCOME_LABEL[flight.outcome].toUpperCase()}</Text>;
 }
 
-function FlightDetail({ flight, api, onBack }: { flight: HubFlight; api: string; onBack: () => void }) {
+const TONE = { good: "#5ee6a0", bad: "#ff6b84", info: "#7ef0ff" } as const;
+
+/** Flight Log card: how far it got, both stages' results, key moments, replay on the globe. */
+function FlightLogCard({ entry, onReplay }: { entry: FlightLogEntry; onReplay?: (launch: LaunchSummary) => void }) {
+  return (
+    <View style={[hudStyles.card, s.redCard]}>
+      <Text style={s.label}>FLIGHT LOG</Text>
+      <Text style={s.rowTitle}>{entry.reached}</Text>
+      <Text style={s.rowMeta}>
+        {entry.booster} / {entry.ship} · Block {entry.block} · {entry.pad} · {entry.payload}
+      </Text>
+      <View style={[s.split, { marginTop: 8 }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.label}>BOOSTER · {STAGE_RESULT_LABEL[entry.boosterResult].toUpperCase()}</Text>
+          <Text style={s.rowMeta}>{entry.boosterNote}</Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={s.label}>SHIP · {STAGE_RESULT_LABEL[entry.shipResult].toUpperCase()}</Text>
+          <Text style={s.rowMeta}>{entry.shipNote}</Text>
+        </View>
+      </View>
+      <Text style={[s.label, { marginTop: 10 }]}>KEY MOMENTS</Text>
+      {entry.keyMoments.map((moment) => (
+        <View key={moment.label} style={s.tl}>
+          <Text style={[s.tlTime, { color: TONE[moment.tone] }]}>{moment.t ?? "●"}</Text>
+          <Text style={[s.body, { flex: 1 }]}>{moment.label}</Text>
+        </View>
+      ))}
+      {onReplay ? (
+        <Pressable
+          onPress={() => {
+            tap("medium");
+            onReplay(flightLogLaunch(entry));
+          }}
+          style={[s.btn, s.btnRedFill]}
+        >
+          <Text style={[s.btnText, { color: "#8fe3ff" }]}>▶ Replay on globe</Text>
+        </Pressable>
+      ) : null}
+      <Text style={s.fine}>Replay path is illustrative (modelled ground track, long coasts compressed), not SpaceX trajectory data.</Text>
+    </View>
+  );
+}
+
+function HardwareRow({ item }: { item: HardwareItem }) {
+  const status = HARDWARE_STATUS[item.status];
+  return (
+    <View style={s.hwRow}>
+      <Text style={s.hwId}>{item.id}</Text>
+      <View style={{ flex: 1 }}>
+        <View style={s.row}>
+          <Text style={[s.badge, { color: status.color, borderColor: status.color }]}>{status.label.toUpperCase()}</Text>
+          <Text style={s.rowMeta}>
+            {item.block ? "Block " + item.block : "Prototype"} · {item.flights.length ? item.flights.map((n) => "F" + n).join(" · ") : "No flights"}
+          </Text>
+        </View>
+        <Text style={[s.rowMeta2, { marginTop: 3 }]}>
+          {item.note}
+          {item.unconfirmed ? " (unconfirmed)" : ""}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function HardwareSection() {
+  const [kind, setKind] = useState<"booster" | "ship">("booster");
+  const stats = hardwareStats();
+  const list = hardware.filter((item) => item.kind === kind).slice().reverse();
+  return (
+    <>
+      <View style={[s.split, { marginTop: 10 }]}>
+        {(
+          [
+            ["BOOSTERS", stats.boosters],
+            ["SHIPS", stats.ships],
+            ["REFLOWN", stats.reflown],
+            ["CATCHES", stats.catches],
+          ] as const
+        ).map(([label, value]) => (
+          <View key={label} style={s.tile}>
+            <Text style={[s.tileNum, { color: "white" }]}>{value}</Text>
+            <Text style={s.tileLabel}>{label}</Text>
+          </View>
+        ))}
+      </View>
+      <View style={{ marginTop: 10 }}>
+        <Segmented options={[{ id: "booster", label: "Super Heavy" }, { id: "ship", label: "Ships" }]} value={kind} onChange={setKind} />
+      </View>
+      {list.map((item) => (
+        <HardwareRow key={item.id} item={item} />
+      ))}
+      <Sources links={hardwareSources} />
+    </>
+  );
+}
+
+function SizesSection() {
+  const xml = useMemo(() => rocketCompareSvg(), []);
+  const vb = xml.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
+  const vw = Number(vb?.[1] ?? 600);
+  const vh = Number(vb?.[2] ?? 340);
+  const scale = 1.25;
+  return (
+    <>
+      <H red>TO SCALE</H>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={hudStyles.card}>
+        <SvgXml xml={xml} width={vw * scale} height={vh * scale} />
+      </ScrollView>
+      {rockets.map((rocket) => (
+        <View key={rocket.id} style={hudStyles.card}>
+          <View style={s.row}>
+            <View style={[s.dot, { backgroundColor: rocket.color, marginTop: 0 }]} />
+            <Text style={[s.rowTitle, { flex: 1 }]}>{rocket.name}</Text>
+            <Text style={s.rowMeta}>{rocket.maker}</Text>
+          </View>
+          <View style={[s.split, { marginTop: 6 }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.label}>HEIGHT</Text>
+              <Text style={s.body}>{rocket.heightM} m</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.label}>LIFTOFF THRUST</Text>
+              <Text style={s.body}>{formatThrust(rocket.liftoffThrustKn)}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.label}>TO LEO</Text>
+              <Text style={s.body}>{formatTonnes(rocket.leoKg)}</Text>
+            </View>
+          </View>
+          <Text style={[s.rowMeta2, { marginTop: 4 }]}>{[rocket.leoNote, rocket.thrustNote, rocket.era].filter(Boolean).join(" · ")}</Text>
+        </View>
+      ))}
+      <Sources links={rockets.map((rocket) => rocket.source)} />
+    </>
+  );
+}
+
+function FlightDetail({ flight, api, onBack, onReplay }: { flight: HubFlight; api: string; onBack: () => void; onReplay?: (launch: LaunchSummary) => void }) {
   const [hero, ...rest] = flight.images;
+  const entry = flightLog.find((item) => item.flightNumber === flight.flightNumber);
   return (
     <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
       <Pressable onPress={onBack} hitSlop={8}>
@@ -97,6 +250,7 @@ function FlightDetail({ flight, api, onBack }: { flight: HubFlight; api: string;
       </View>
       <Text style={s.title}>{flight.name}</Text>
       <Text style={s.meta}>{[flight.booster && `Booster ${flight.booster.replace(/^B/, "")}`, flight.ship && `Ship ${flight.ship.replace(/^S/, "")}`, flight.pad].filter(Boolean).join(" · ")}</Text>
+      {entry ? <FlightLogCard entry={entry} onReplay={onReplay} /> : null}
       {hero ? <Photo image={hero} api={api} hero /> : null}
       <View style={hudStyles.card}>
         <Text style={s.body}>{flight.outcomeNote}</Text>
@@ -149,7 +303,7 @@ function FlightDetail({ flight, api, onBack }: { flight: HubFlight; api: string;
           ))}
         </View>
       ) : null}
-      <Sources links={flight.sources} />
+      <Sources links={entry ? [...flight.sources, ...entry.sources.filter((link) => !flight.sources.some((own) => own.url === link.url))] : flight.sources} />
     </ScrollView>
   );
 }
@@ -158,7 +312,7 @@ function FlightDetail({ flight, api, onBack }: { flight: HubFlight; api: string;
 export function StarshipHubPanel({ launches, api, onPreview }: { launches: LaunchSummary[]; api: string; onPreview: (launch: LaunchSummary) => void }) {
   const now = useNow();
   const [opened, setOpened] = useState<HubFlight | null>(null);
-  const [sub, setSub] = useState<"flights" | "events" | "gallery">("flights");
+  const [sub, setSub] = useState<"flights" | "hardware" | "sizes" | "events" | "gallery">("flights");
   const minute = Math.floor(now / 60000);
   const upcoming = useMemo(
     () => launches.filter((launch) => launch.vehicle.family === "starship" && isUpcoming(launch)).sort((a, b) => Date.parse(a.net) - Date.parse(b.net)).slice(0, 3),
@@ -167,7 +321,7 @@ export function StarshipHubPanel({ launches, api, onPreview }: { launches: Launc
   );
   const flights = useMemo(() => [...starshipHub.flights].reverse(), []);
   const score = hubScore();
-  if (opened) return <Push id={`f${opened.flightNumber}`} style={{ flex: 1 }}><FlightDetail flight={opened} api={api} onBack={() => setOpened(null)} /></Push>;
+  if (opened) return <Push id={`f${opened.flightNumber}`} style={{ flex: 1 }}><FlightDetail flight={opened} api={api} onBack={() => setOpened(null)} onReplay={onPreview} /></Push>;
   return (
     <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
       <H red>UPCOMING STARSHIP</H>
@@ -207,10 +361,23 @@ export function StarshipHubPanel({ launches, api, onPreview }: { launches: Launc
         ))}
       </View>
       <View style={{ marginTop: 14 }}>
-        <Segmented options={[{ id: "flights", label: "Flights" }, { id: "events", label: "Key events" }, { id: "gallery", label: "Gallery" }]} value={sub} onChange={setSub} />
+        <Segmented
+          options={[
+            { id: "flights", label: "Flights" },
+            { id: "hardware", label: "Hardware" },
+            { id: "sizes", label: "Sizes" },
+            { id: "events", label: "Events" },
+            { id: "gallery", label: "Gallery" },
+          ]}
+          value={sub}
+          onChange={setSub}
+        />
       </View>
       {sub === "flights" ? (
         <Push id="flights">
+      <Text style={[s.rowMeta, { marginTop: 8 }]}>
+        Flight log: every integrated flight test. Tap one for key moments and a replay on the globe. Next: Flight {nextFlightNote.flightNumber}, {nextFlightNote.booster} / {nextFlightNote.ship}, NET {day(nextFlightNote.net + "T00:00:00Z")}.
+      </Text>
       {flights.map((flight) => (
         <Pressable key={flight.flightNumber} onPress={() => { tap("light"); setOpened(flight); }} style={s.flightRow}>
           {flight.images[0] ? (
@@ -229,12 +396,22 @@ export function StarshipHubPanel({ launches, api, onPreview }: { launches: Launc
               {day(flight.net)} · {[flight.booster, flight.ship].filter(Boolean).join(" / ")}
             </Text>
             <Text style={s.rowMeta2} numberOfLines={1}>
-              {flight.firsts[0]}
+              {flightLog.find((item) => item.flightNumber === flight.flightNumber)?.reached ?? flight.firsts[0]}
             </Text>
           </View>
           <Text style={s.chev}>›</Text>
         </Pressable>
       ))}
+        </Push>
+      ) : null}
+      {sub === "hardware" ? (
+        <Push id="hardware">
+          <HardwareSection />
+        </Push>
+      ) : null}
+      {sub === "sizes" ? (
+        <Push id="sizes">
+          <SizesSection />
         </Push>
       ) : null}
       {sub === "events" ? (
@@ -474,6 +651,8 @@ const s = StyleSheet.create({
   tlTime: { color: "#7ef0ff", fontSize: 11, width: 72, fontVariant: ["tabular-nums"] },
   diagram: { alignItems: "center", borderRadius: 16, overflow: "hidden", borderWidth: 1, borderColor: "rgba(126,240,255,0.3)", marginBottom: 10, backgroundColor: "#04162b" },
   fact: { flexDirection: "row", gap: 8, marginBottom: 4 },
+  hwRow: { flexDirection: "row", gap: 10, alignItems: "flex-start", paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "rgba(126,240,255,0.15)" },
+  hwId: { width: 44, color: "#ffc78a", fontSize: 16, fontWeight: "700", fontVariant: ["tabular-nums"] },
   factLabel: { width: 96, color: "rgba(147,176,196,0.85)", fontSize: 12 },
   factValue: { flex: 1, color: "rgba(255,255,255,0.92)", fontSize: 13 },
   update: { flexDirection: "row", gap: 10, borderBottomWidth: 1, borderColor: "rgba(126,240,255,0.1)", paddingVertical: 7 },

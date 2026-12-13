@@ -3,6 +3,19 @@
 import {
   blockEvolution,
   blockSources,
+  flightLog,
+  flightLogLaunch,
+  formatThrust,
+  formatTonnes,
+  hardware,
+  HARDWARE_STATUS,
+  hardwareSources,
+  hardwareStats,
+  nextFlightNote,
+  rocketCompareSvg,
+  rockets,
+  STAGE_RESULT_LABEL,
+  type FlightLogEntry,
   countdownParts,
   flightUpdates,
   formatWhen,
@@ -122,8 +135,141 @@ function OutcomeBadge({ flight }: { flight: HubFlight }) {
   return <span className={`rounded-full border px-2 py-0.5 font-mono text-[10px] tracking-[0.12em] ${OUTCOME_STYLE[flight.outcome]}`}>{OUTCOME_LABEL[flight.outcome].toUpperCase()}</span>;
 }
 
-export function FlightDetail({ flight, onBack }: { flight: HubFlight; onBack?: () => void }) {
+const TONE_CLASS = { good: "text-emerald-300", bad: "text-[#ffb4a8]", info: "text-cyan" } as const;
+
+/** Flight Log card: how far it got, both stages' results, key moments, replay on the globe. */
+function FlightLogCard({ entry, onReplay }: { entry: FlightLogEntry; onReplay?: (launch: LaunchSummary) => void }) {
+  return (
+    <div className="grid gap-3 rounded-2xl border border-cyan/25 bg-cyan/[0.05] p-3" data-ui="flight-log">
+      <div>
+        <div className="font-mono text-[10px] tracking-[0.18em] text-mist">FLIGHT LOG</div>
+        <div className="mt-1 font-semibold text-white">{entry.reached}</div>
+        <div className="text-xs text-mist">
+          {entry.booster} / {entry.ship} · Block {entry.block} · {entry.pad} · {entry.payload}
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2 text-xs">
+        <div>
+          <div className="font-mono text-[10px] tracking-[0.14em] text-mist">BOOSTER · {STAGE_RESULT_LABEL[entry.boosterResult].toUpperCase()}</div>
+          <div className="mt-0.5 text-white/85">{entry.boosterNote}</div>
+        </div>
+        <div>
+          <div className="font-mono text-[10px] tracking-[0.14em] text-mist">SHIP · {STAGE_RESULT_LABEL[entry.shipResult].toUpperCase()}</div>
+          <div className="mt-0.5 text-white/85">{entry.shipNote}</div>
+        </div>
+      </div>
+      <ol className="grid gap-1 text-sm">
+        {entry.keyMoments.map((moment) => (
+          <li key={moment.label} className="grid grid-cols-[72px_1fr] gap-2">
+            <span className={"font-mono text-[11px] tabular-nums " + TONE_CLASS[moment.tone]}>{moment.t ?? "●"}</span>
+            <span className="text-white/85">{moment.label}</span>
+          </li>
+        ))}
+      </ol>
+      {onReplay ? (
+        <button type="button" onClick={() => onReplay(flightLogLaunch(entry))} className="rounded-full border border-cyan/55 bg-cyan/10 px-3 py-2 text-sm font-medium text-cyan hover:bg-cyan/20">
+          ▶ Replay on globe
+        </button>
+      ) : null}
+      <p className="text-[11px] text-mist/80">Replay path is illustrative (modelled ground track, long coasts compressed), not SpaceX trajectory data.</p>
+    </div>
+  );
+}
+
+function HardwareSection() {
+  const [kind, setKind] = useState<"booster" | "ship">("booster");
+  const stats = hardwareStats();
+  const list = hardware.filter((item) => item.kind === kind).slice().reverse();
+  return (
+    <div className="grid gap-3" data-ui="hardware">
+      <div className="grid grid-cols-4 gap-2 text-center">
+        {(
+          [
+            ["BOOSTERS", stats.boosters],
+            ["SHIPS", stats.ships],
+            ["REFLOWN", stats.reflown],
+            ["CATCHES", stats.catches],
+          ] as const
+        ).map(([label, value]) => (
+          <div key={label} className="rounded-2xl border border-cyan/15 bg-white/[0.03] py-2">
+            <div className="text-2xl tabular-nums text-white">{value}</div>
+            <div className="font-mono text-[9px] tracking-[0.16em] text-mist">{label}</div>
+          </div>
+        ))}
+      </div>
+      <Segmented options={[{ id: "booster", label: "Super Heavy" }, { id: "ship", label: "Ships" }]} value={kind} onChange={setKind} />
+      <ul className="grid gap-1">
+        {list.map((item) => {
+          const status = HARDWARE_STATUS[item.status];
+          return (
+            <li key={item.id} className="grid grid-cols-[48px_1fr] gap-2 border-b border-cyan/10 py-2">
+              <span className="font-mono text-base font-semibold tabular-nums text-warm">{item.id}</span>
+              <span className="min-w-0">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full border px-2 py-0.5 font-mono text-[10px] tracking-[0.12em]" style={{ color: status.color, borderColor: status.color }}>
+                    {status.label.toUpperCase()}
+                  </span>
+                  <span className="text-xs text-mist">
+                    {item.block ? "Block " + item.block : "Prototype"} · {item.flights.length ? item.flights.map((n) => "F" + n).join(" · ") : "No flights"}
+                  </span>
+                </span>
+                <span className="mt-1 block text-xs text-white/80">
+                  {item.note}
+                  {item.unconfirmed ? " (unconfirmed)" : ""}
+                </span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <Sources links={hardwareSources} />
+    </div>
+  );
+}
+
+function SizesSection() {
+  const svg = useMemo(() => rocketCompareSvg(), []);
+  return (
+    <div className="grid gap-3" data-ui="rocket-sizes">
+      <Section title="TO SCALE" accent="text-warm">
+        <div className="overflow-x-auto rounded-2xl border border-cyan/15 bg-black/30 p-2">
+          <div className="min-w-[640px]" dangerouslySetInnerHTML={{ __html: svg }} />
+        </div>
+      </Section>
+      <div className="grid gap-2">
+        {rockets.map((rocket) => (
+          <div key={rocket.id} className="rounded-2xl border border-cyan/15 bg-white/[0.03] p-3">
+            <div className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: rocket.color }} />
+              <span className="flex-1 font-semibold text-white">{rocket.name}</span>
+              <span className="text-xs text-mist">{rocket.maker}</span>
+            </div>
+            <div className="mt-2 grid grid-cols-3 gap-2 text-sm">
+              <div>
+                <div className="font-mono text-[10px] tracking-[0.14em] text-mist">HEIGHT</div>
+                <div className="text-white/90">{rocket.heightM} m</div>
+              </div>
+              <div>
+                <div className="font-mono text-[10px] tracking-[0.14em] text-mist">LIFTOFF THRUST</div>
+                <div className="text-white/90">{formatThrust(rocket.liftoffThrustKn)}</div>
+              </div>
+              <div>
+                <div className="font-mono text-[10px] tracking-[0.14em] text-mist">TO LEO</div>
+                <div className="text-white/90">{formatTonnes(rocket.leoKg)}</div>
+              </div>
+            </div>
+            <div className="mt-1 text-xs text-mist">{[rocket.leoNote, rocket.thrustNote, rocket.era].filter(Boolean).join(" · ")}</div>
+          </div>
+        ))}
+      </div>
+      <Sources links={rockets.map((rocket) => rocket.source)} />
+    </div>
+  );
+}
+
+export function FlightDetail({ flight, onBack, onReplay }: { flight: HubFlight; onBack?: () => void; onReplay?: (launch: LaunchSummary) => void }) {
   const [hero, ...rest] = flight.images;
+  const entry = flightLog.find((item) => item.flightNumber === flight.flightNumber);
   return (
     <article className="grid gap-4" data-ui="flight-detail">
       {onBack ? (
@@ -141,6 +287,7 @@ export function FlightDetail({ flight, onBack }: { flight: HubFlight; onBack?: (
           {[flight.booster && `Booster ${flight.booster.replace(/^B/, "")}`, flight.ship && `Ship ${flight.ship.replace(/^S/, "")}`, flight.pad, flight.site].filter(Boolean).join(" · ")}
         </p>
       </header>
+      {entry ? <FlightLogCard entry={entry} onReplay={onReplay} /> : null}
       {hero ? <Photo image={hero} hero /> : null}
       <p className="rounded-2xl border border-cyan/15 bg-white/[0.03] p-3 text-sm leading-relaxed text-white/90">{flight.outcomeNote}</p>
       <div className="grid grid-cols-2 gap-2 text-sm">
@@ -209,7 +356,7 @@ export function FlightDetail({ flight, onBack }: { flight: HubFlight; onBack?: (
           </div>
         </Section>
       ) : null}
-      <Sources links={flight.sources} />
+      <Sources links={entry ? [...flight.sources, ...entry.sources.filter((link) => !flight.sources.some((own) => own.url === link.url))] : flight.sources} />
     </article>
   );
 }
@@ -217,6 +364,7 @@ export function FlightDetail({ flight, onBack }: { flight: HubFlight; onBack?: (
 /** Starship hub: upcoming flights with countdown, scoreboard, every flight test, key events and photos. */
 export function StarshipHubPanel({ launches, now, onPreview }: { launches: LaunchSummary[]; now: number; onPreview?: (launch: LaunchSummary) => void }) {
   const [open, setOpen] = useState<HubFlight | null>(null);
+  const [sub, setSub] = useState<"flights" | "hardware" | "sizes" | "events" | "gallery">("flights");
   const upcoming = useMemo(
     () => launches.filter((launch) => launch.vehicle.family === "starship" && isUpcoming(launch, now || Date.parse(starshipHub.generatedAt))).sort((a, b) => Date.parse(a.net) - Date.parse(b.net)).slice(0, 4),
     [launches, now],
@@ -224,7 +372,7 @@ export function StarshipHubPanel({ launches, now, onPreview }: { launches: Launc
   const flights = useMemo(() => [...starshipHub.flights].reverse(), []);
   const score = hubScore();
   const events = starshipMilestones.filter((item) => item.kind !== "hop").slice().reverse();
-  if (open) return <FlightDetail flight={open} onBack={() => setOpen(null)} />;
+  if (open) return <FlightDetail flight={open} onBack={() => setOpen(null)} onReplay={onPreview} />;
   return (
     <div className="grid gap-5" data-ui="starship-hub">
       <Section title="UPCOMING STARSHIP" accent="text-warm">
@@ -272,7 +420,24 @@ export function StarshipHubPanel({ launches, now, onPreview }: { launches: Launc
           </div>
         ))}
       </div>
-      <Section title="EVERY FLIGHT TEST">
+      <Segmented
+        options={[
+          { id: "flights", label: "Flights" },
+          { id: "hardware", label: "Hardware" },
+          { id: "sizes", label: "Sizes" },
+          { id: "events", label: "Events" },
+          { id: "gallery", label: "Gallery" },
+        ]}
+        value={sub}
+        onChange={setSub}
+      />
+      {sub === "hardware" ? <HardwareSection /> : null}
+      {sub === "sizes" ? <SizesSection /> : null}
+      {sub === "flights" ? (
+      <Section title="FLIGHT LOG · EVERY FLIGHT TEST">
+        <p className="text-xs text-mist">
+          Tap a flight for key moments{onPreview ? " and a replay on the globe" : ""}. Next: Flight {nextFlightNote.flightNumber}, {nextFlightNote.booster} / {nextFlightNote.ship}, NET {day(nextFlightNote.net + "T00:00:00Z")}.
+        </p>
         <div className="grid gap-2">
           {flights.map((flight) => (
             <button key={flight.flightNumber} type="button" onClick={() => setOpen(flight)} className="flex items-center gap-3 rounded-2xl border border-cyan/15 bg-white/[0.03] p-2 text-left hover:border-cyan/50">
@@ -289,13 +454,15 @@ export function StarshipHubPanel({ launches, now, onPreview }: { launches: Launc
                 <span className="block truncate text-xs text-mist">
                   {day(flight.net)} · {[flight.booster, flight.ship].filter(Boolean).join(" / ")} · {flight.pad}
                 </span>
-                <span className="block truncate text-xs text-white/70">{flight.firsts[0]}</span>
+                <span className="block truncate text-xs text-white/70">{flightLog.find((item) => item.flightNumber === flight.flightNumber)?.reached ?? flight.firsts[0]}</span>
               </span>
               <span className="text-mist">›</span>
             </button>
           ))}
         </div>
       </Section>
+      ) : null}
+      {sub === "events" ? (
       <Section title="KEY EVENTS">
         <ol className="grid gap-2 border-l border-cyan/20 pl-3">
           {events.map((item) => (
@@ -308,7 +475,8 @@ export function StarshipHubPanel({ launches, now, onPreview }: { launches: Launc
           ))}
         </ol>
       </Section>
-      {starshipHub.gallery.length ? (
+      ) : null}
+      {sub === "gallery" && starshipHub.gallery.length ? (
         <Section title="GALLERY">
           <div className="grid grid-cols-2 gap-2">
             {starshipHub.gallery.map((image) => (

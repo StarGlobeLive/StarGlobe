@@ -108,6 +108,16 @@ function suborbitalTrack(lat0: number, lon0: number, azimuth: number): TrackPoin
 }
 
 export function approximateTrajectory(launch: LaunchSummary): Trajectory {
+  if (launch.customTrack?.length) {
+    return {
+      points: launch.customTrack,
+      azimuthDeg: 90,
+      inclinationDeg: Math.abs(launch.pad.latitude),
+      kind: launch.orbitAbbrev === "LEO" ? "leo" : "suborbital",
+      approximate: true,
+      note: "Illustrative ground track through the flight's published end points. Long coast phases are compressed. Not a SpaceX trajectory.",
+    };
+  }
   const kind = trajectoryKind(launch);
   const inclinationDeg = inclinationFor(launch, kind);
   const south = prefersSouth(launch, kind, inclinationDeg);

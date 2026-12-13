@@ -57,3 +57,9 @@ export { LAUNCH_BASES, BASE_REGIONS, basesByRegion, findBase } from "./launch-ba
 export type { LaunchBase, BaseRegion, CadenceTier } from "./launch-bases";
 export { ORBIT_INFO, SKY_CITIES, DEFAULT_SKY_CITY, DEFAULT_SKY_PREFS, SKY_ALERT_STATUS, normalizeSkyPrefs, findSkyCity, skyLinks } from "./sky";
 export type { OrbitObjectId, OrbitInfo, OrbitFact, SkyCity, SkyAlertPrefs } from "./sky";
+export { flightLog, flightLogTrack, flightLogHint, flightLogLaunch, realToReplay, nextFlightNote, flightLogSources, STAGE_RESULT_LABEL, STARBASE_PAD } from "./flight-log";
+export type { FlightLogEntry, FlightReplaySpec, KeyMoment, StageResult, ReplayHint } from "./flight-log";
+export { hardware, hardwareStats, hardwareSources, HARDWARE_STATUS } from "./hardware";
+export type { HardwareItem, HardwareStatus } from "./hardware";
+export { rockets, rocketCompareSvg, formatThrust, formatTonnes, SIZE_REFERENCE } from "./rocket-sizes";
+export type { RocketSpec } from "./rocket-sizes";

@@ -51,6 +51,16 @@ export interface LaunchSummary {
   pad: PadSummary;
   prototype: boolean;
   dragon: boolean;
+  /** Flight Log replays: a pre-built ship track (tSec on the replay clock) used instead of the generic model. */
+  customTrack?: TrackPoint[];
+  /** Flight Log replays: how this flight really ended, for the replay profile. */
+  replayHint?: {
+    endSec: number;
+    boosterReturn: "catch" | "splash" | "lost" | "none";
+    shipEnd: "splash" | "catch" | "lost";
+    shipEndLabel: string;
+    peakKm?: number;
+  };
 }
 
 export interface BoosterFlight {
