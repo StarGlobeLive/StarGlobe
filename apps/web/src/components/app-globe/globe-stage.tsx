@@ -5,7 +5,7 @@ import { Canvas } from "@react-three/fiber";
 import type { LaunchSummary } from "@starglobe/data";
 import React, { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type WheelEvent } from "react";
 import { getGlobePrefs, hitBase, hitOrbit, setGlobeMode, setOrbitPick, setGridLayer, subscribeGlobePrefs, type GlobeMode, type OrbitPick } from "./globe-prefs";
-import { BASE_PITCH, GlobeScene, MIN_DIST, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
+import { BASE_PITCH, GlobeScene, MIN_DIST, cloudLayerOn, setCloudLayer, type Spin, camFov } from "./scene";
 import { getTileCredit, subscribeTileCredit } from "./tiles";
 import { useLang } from "./i18n";
 
@@ -50,7 +50,8 @@ export default function GlobeStage({
   }, []);
   const tapInfo = useRef({ t: 0, x: 0, y: 0, multi: false });
   const [clouds, setClouds] = useState(cloudLayerOn);
-  const spin = useRef<Spin>({ yaw: 0.4, pitch: BASE_PITCH, dist: 7, dragging: false, hold: false, holdUntil: 0, lastTouch: 0, baseDist: 7, ready: false });
+  const lastMoveAt = useRef(0);
+  const spin = useRef<Spin>({ yaw: 0.4, pitch: BASE_PITCH, dist: 7, dragging: false, hold: false, holdUntil: 0, lastTouch: 0, baseDist: 7, ready: false, vYaw: 0, vPitch: 0 });
   const box = useRef<HTMLDivElement>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef({ n: 0, x: 0, y: 0, d: 0 });
@@ -85,6 +86,8 @@ export default function GlobeStage({
     else tapInfo.current.multi = true;
     spin.current.dragging = true;
     spin.current.lastTouch = Date.now();
+    spin.current.vYaw = 0;
+    spin.current.vPitch = 0;
   };
   const onMove = (event: PointerEvent<HTMLDivElement>) => {
     if (!pointers.current.has(event.pointerId)) return;
@@ -99,9 +102,23 @@ export default function GlobeStage({
     state.lastTouch = Date.now();
     const height = box.current?.clientHeight || window.innerHeight;
     // Radians per pixel at the front surface, so the globe follows the finger.
-    const perPx = (2 * Math.max(0.001, state.dist - 1) * Math.tan((38 / 2) * (Math.PI / 180))) / Math.max(1, height);
-    state.yaw -= (g.x - prev.x) * perPx;
-    state.pitch -= (g.y - prev.y) * perPx;
+    const perPx = (2 * Math.max(0.001, state.dist - 1) * Math.tan((camFov.value / 2) * (Math.PI / 180))) / Math.max(1, height);
+    const dYaw = -(g.x - prev.x) * perPx;
+    const dPitch = -(g.y - prev.y) * perPx;
+    state.yaw += dYaw;
+    state.pitch += dPitch;
+    // Fling tracking: smoothed angular velocity of the last moves (single pointer only).
+    const nowMs = Date.now();
+    const dt = Math.max(8, nowMs - lastMoveAt.current) / 1000;
+    if (g.n === 1 && lastMoveAt.current && dt < 0.1) {
+      const cap = 4 * Math.max(0.02, state.dist - 1);
+      state.vYaw = Math.max(-cap, Math.min(cap, state.vYaw * 0.4 + (dYaw / dt) * 0.6));
+      state.vPitch = Math.max(-cap, Math.min(cap, state.vPitch * 0.4 + (dPitch / dt) * 0.6));
+    } else {
+      state.vYaw = 0;
+      state.vPitch = 0;
+    }
+    lastMoveAt.current = nowMs;
     if (g.n >= 2 && g.d > 1 && prev.d > 1) state.dist = clampDist(1 + (state.dist - 1) * (prev.d / g.d));
     gesture.current = g;
   };
@@ -122,6 +139,12 @@ export default function GlobeStage({
     if (pointers.current.size <= 1) tapInfo.current = { t: 0, x: 0, y: 0, multi: false };
     pointers.current.delete(event.pointerId);
     gesture.current = read();
+    // No fling after a pinch, a resting finger or a cancelled gesture.
+    if (pointers.current.size > 0 || event.type !== "pointerup" || Date.now() - lastMoveAt.current > 70) {
+      spin.current.vYaw = 0;
+      spin.current.vPitch = 0;
+    }
+    lastMoveAt.current = 0;
     spin.current.dragging = pointers.current.size > 0;
     spin.current.lastTouch = Date.now();
   };

@@ -6,7 +6,7 @@ import { RoundButton } from "../hud";
 import { Glass, Icon, tap } from "../ui";
 import { getGlobePrefs, hitBase, hitOrbit, setGlobeMode, setOrbitPick, setGridLayer, subscribeGlobePrefs, type GlobeMode, type OrbitPick } from "./globe-prefs";
 import { FallbackGlobe } from "./fallback-globe";
-import { BASE_PITCH, GlobeScene, MIN_DIST, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
+import { BASE_PITCH, GlobeScene, MIN_DIST, camFov, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
 import { getTileCredit, subscribeTileCredit } from "./tiles";
 import { useLang } from "../i18n";
 
@@ -86,7 +86,7 @@ export function GlobeView({
   const tapRef = useRef(onTap);
   tapRef.current = onTap;
   const touchStart = useRef(0);
-  const spin = useRef<Spin>({ yaw: 0.4, pitch: BASE_PITCH, dist: 7, dragging: false, hold: false, holdUntil: 0, lastTouch: 0, baseDist: 7, ready: false });
+  const spin = useRef<Spin>({ yaw: 0.4, pitch: BASE_PITCH, dist: 7, dragging: false, hold: false, holdUntil: 0, lastTouch: 0, baseDist: 7, ready: false, vYaw: 0, vPitch: 0 });
   const [failed, setFailed] = useState(false);
   const [reduce, setReduce] = useState(false);
   const tracked = useMemo(() => launches.slice(0, 4), [launches]);
@@ -145,8 +145,12 @@ export function GlobeView({
       if (n >= 2) d = Math.hypot(touches[0]!.pageX - touches[1]!.pageX, touches[0]!.pageY - touches[1]!.pageY);
       return { n, x, y, d };
     };
+    // Fling tracking: smoothed angular velocity of the last moves; zeroed if the finger rests before lifting.
+    let lastMoveAt = 0;
     const anchor = (event: GestureResponderEvent) => {
       if (!touchStart.current) touchStart.current = Date.now();
+      spin.current.vYaw = 0;
+      spin.current.vPitch = 0;
       const g = read(event);
       gesture.current = g;
       spin.current.dragging = g.n > 0;
@@ -164,9 +168,22 @@ export function GlobeView({
       state.dragging = true;
       state.lastTouch = Date.now();
       // Radians of globe rotation per screen pixel at the front surface; the globe follows the fingers.
-      const perPx = (2 * Math.max(0.001, state.dist - 1) * Math.tan((38 / 2) * (Math.PI / 180))) / Math.max(1, height);
-      state.yaw -= (g.x - prev.x) * perPx;
-      state.pitch -= (g.y - prev.y) * perPx;
+      const perPx = (2 * Math.max(0.001, state.dist - 1) * Math.tan((camFov.value / 2) * (Math.PI / 180))) / Math.max(1, height);
+      const dYaw = -(g.x - prev.x) * perPx;
+      const dPitch = -(g.y - prev.y) * perPx;
+      state.yaw += dYaw;
+      state.pitch += dPitch;
+      const nowMs = Date.now();
+      const dt = Math.max(8, nowMs - lastMoveAt) / 1000;
+      if (g.n === 1 && lastMoveAt && dt < 0.1) {
+        const cap = 4 * Math.max(0.02, state.dist - 1);
+        state.vYaw = Math.max(-cap, Math.min(cap, state.vYaw * 0.4 + (dYaw / dt) * 0.6));
+        state.vPitch = Math.max(-cap, Math.min(cap, state.vPitch * 0.4 + (dPitch / dt) * 0.6));
+      } else {
+        state.vYaw = 0;
+        state.vPitch = 0;
+      }
+      lastMoveAt = nowMs;
       if (g.n >= 2 && g.d > 1 && prev.d > 1) {
         state.dist = Math.max(MIN_DIST, Math.min(state.baseDist * 1.12, 1 + (state.dist - 1) * (prev.d / g.d)));
       }
@@ -175,6 +192,10 @@ export function GlobeView({
     const end = (event: GestureResponderEvent) => {
       const g = read(event);
       gesture.current = g;
+      if (g.n > 0 || Date.now() - lastMoveAt > 70) {
+        spin.current.vYaw = 0;
+        spin.current.vPitch = 0;
+      }
       spin.current.dragging = g.n > 0;
       spin.current.lastTouch = Date.now();
     };

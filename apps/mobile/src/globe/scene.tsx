@@ -47,6 +47,9 @@ export type Spin = {
   lastTouch: number;
   baseDist: number;
   ready: boolean;
+  /** Fling velocity after a swipe (radians per second); the Rig glides it to a stop. */
+  vYaw: number;
+  vPitch: number;
 };
 
 export const BASE_PITCH = 1.15;
@@ -55,6 +58,22 @@ export const MIN_DIST = 1.0025;
 /** Below the old 1.9-radii floor, markers shrink with altitude so they stay pad-sized up close. */
 export function nearScale(dist: number) {
   return Math.min(1, Math.max(0.0005, (dist - 1) / 0.9));
+}
+/** Base field of view; the camera widens toward BASE_FOV + 14 degrees in the low horizon view for a stronger sense of scale. */
+export const BASE_FOV = 38;
+/** Live camera field of view (degrees), read by the gesture handlers so the globe keeps following the finger. */
+export const camFov = { value: BASE_FOV };
+/** Marker height above the ground (Earth radii): the full lift from afar, settling onto the surface up close. */
+function markerRadius(lift: number, dist: number) {
+  return 1 + Math.max(lift * nearScale(dist), 0.00012);
+}
+/** 0..1 visibility of a surface point (unit vector) from the camera: it fades out as it drops behind the horizon. */
+function horizonFade(unit: THREE.Vector3, cam: THREE.Vector3) {
+  const dist = Math.max(1.00001, cam.length());
+  const facing = (unit.x * cam.x + unit.y * cam.y + unit.z * cam.z) / dist;
+  const edge = Math.acos(Math.min(1, 1 / dist));
+  const ang = Math.acos(Math.max(-1, Math.min(1, facing)));
+  return Math.max(0, Math.min(1, (edge - ang) / (0.12 * edge + 1e-4)));
 }
 const lineUniform = { value: 0 };
 /** The cinematic intro plays once per app launch (module scope), and any touch skips it. */
@@ -153,12 +172,14 @@ function Earth() {
   }, [gl]);
   const [material, cloudMaterial] = useMemo(() => {
     const blank = blankTexture();
+    // One uniform object shared by both materials, so the clouds see the same city-lights map as the ground.
+    const lightsU = { value: blank as THREE.Texture };
     const earth = new THREE.ShaderMaterial({
       uniforms: {
         uEarth: { value: blank },
         uRelief: { value: blank },
         uGeo: { value: blank },
-        uLights: { value: blank },
+        uLights: lightsU,
         uClouds: { value: blank },
         uSun: sunUniform,
         uHasMap: { value: 0 },
@@ -173,7 +194,7 @@ function Earth() {
       toneMapped: false,
     });
     const clouds = new THREE.ShaderMaterial({
-      uniforms: { uClouds: { value: blank }, uSun: sunUniform, uTime: { value: 0 }, uAmt: { value: 0 } },
+      uniforms: { uClouds: { value: blank }, uLights: lightsU, uSun: sunUniform, uTime: { value: 0 }, uAmt: { value: 0 } },
       vertexShader: cloudVertex,
       fragmentShader: cloudFragment,
       transparent: true,
@@ -560,7 +581,10 @@ function Trail({ points, color, animate }: { points: TrackPoint[]; color: string
 
 function PadMarker({ launch, spin }: { launch: LaunchSummary; spin: MutableRefObject<Spin> }) {
   const inner = useRef<THREE.Group>(null);
+  const outer = useRef<THREE.Group>(null);
+  const camera = useThree((state) => state.camera);
   const position = latLonToVec(launch.pad.latitude, launch.pad.longitude, 1.012);
+  const unit = useMemo(() => new THREE.Vector3(position.x, position.y, position.z).normalize(), [position.x, position.y, position.z]);
   const quaternion = useMemo(
     () => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(position.x, position.y, position.z).normalize()),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -570,10 +594,16 @@ function PadMarker({ launch, spin }: { launch: LaunchSummary; spin: MutableRefOb
   useFrame(() => {
     const state = spin.current;
     const scale = Math.max(0.55, Math.min(1.9, state.dist / Math.max(1, state.baseDist || 3.5))) * nearScale(state.dist);
-    inner.current?.scale.setScalar(scale * 0.9);
+    // Hidden behind the horizon (the tilted close-up view) and lowered onto the ground when zoomed in.
+    const fade = horizonFade(unit, camera.position);
+    inner.current?.scale.setScalar(Math.max(1e-4, scale * 0.9 * fade));
+    if (outer.current) {
+      outer.current.visible = fade > 0.01;
+      outer.current.position.copy(unit).multiplyScalar(markerRadius(0.012, state.dist));
+    }
   });
   return (
-    <group position={[position.x, position.y, position.z]} quaternion={quaternion}>
+    <group ref={outer} position={[position.x, position.y, position.z]} quaternion={quaternion}>
       <group ref={inner}>
         <mesh>
           <sphereGeometry args={[0.014, 12, 12]} />
@@ -1022,7 +1052,8 @@ function Rig({
   useFrame((_, delta) => {
     const state = spin.current;
     const cam = camera as THREE.PerspectiveCamera;
-    const tanV = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    // The fit uses the base FOV, so widening the lens in the horizon view never shifts the zoom limits.
+    const tanV = Math.tan(THREE.MathUtils.degToRad(BASE_FOV / 2));
     const aspect = size.width / Math.max(1, size.height);
     // Fit the whole globe with ~9% margin on each side (portrait fits the width).
     // Landscape (e.g. iPad sideways) has less height, so leave more room for the top ticker and tab bar.
@@ -1043,6 +1074,8 @@ function Rig({
       state.holdUntil = now + 1800;
       state.hold = true;
       state.lastTouch = now;
+      state.vYaw = 0;
+      state.vPitch = 0;
     }
     if (!focus) lastKey.current = "";
     const step = 1 - Math.pow(0.04, delta);
@@ -1071,6 +1104,16 @@ function Rig({
         state.lastTouch = now - 2500;
       }
     } else if (state.dragging) {
+      state.hold = false;
+      state.lastTouch = now;
+    } else if (!reduce && !chase && Math.abs(state.vYaw) + Math.abs(state.vPitch) > 0.04 * Math.max(0.002, state.dist - 1)) {
+      // Fling: after a swipe the globe keeps turning and eases to a stop.
+      const dt = Math.min(delta, 0.05);
+      state.yaw += state.vYaw * dt;
+      state.pitch += state.vPitch * dt;
+      const decay = Math.pow(0.025, dt);
+      state.vYaw *= decay;
+      state.vPitch *= decay;
       state.hold = false;
       state.lastTouch = now;
     } else if (focus && state.hold && now < state.holdUntil) {
@@ -1115,10 +1158,13 @@ function Rig({
     // the horizon, so at the lowest zoom the horizon and the glowing limb sit in the top fifth of the screen.
     const w = Math.min(1, Math.max(0, (0.04 - h) / 0.036));
     const ease = w * w * (3 - 2 * w);
+    // Widen the lens as the camera drops into the horizon view: more ground and sky in frame, stronger perspective.
+    const fov = BASE_FOV + 14 * ease;
+    camFov.value = fov;
     let tilt = 0;
     if (ease > 0) {
       const dip = Math.sqrt(2 * Math.max(1e-6, h * 0.3));
-      tilt = ease * Math.max(0, THREE.MathUtils.degToRad(90 - 0.6 * (cam.fov / 2)) - dip);
+      tilt = ease * Math.max(0, THREE.MathUtils.degToRad(90 - 0.6 * (fov / 2)) - dip);
     }
     const ct = Math.cos(tilt);
     const st = Math.sin(tilt);
@@ -1132,8 +1178,9 @@ function Rig({
     camera.lookAt(viewCenter.x, viewCenter.y, viewCenter.z);
     // Near plane follows the real altitude so the surface never clips when zoomed down to the pads.
     const near = Math.max(0.0002, Math.min(0.05, (camera.position.length() - 1) * 0.3));
-    if (Math.abs(cam.near - near) > near * 0.05) {
+    if (Math.abs(cam.near - near) > near * 0.05 || Math.abs(cam.fov - fov) > 0.02) {
       cam.near = near;
+      cam.fov = fov;
       cam.updateProjectionMatrix();
     }
     const zoom = dist / base;
@@ -1284,8 +1331,9 @@ function LiveSites({ sites, spin }: { sites: LaunchSummary[]; spin: MutableRefOb
       const color = new THREE.Color(hours <= 24 ? "#ffd08a" : hours <= 168 ? "#8fe3ff" : "#6f9fc2");
       const p = latLonToVec(launch.pad.latitude, launch.pad.longitude, 1.006);
       const position = new THREE.Vector3(p.x, p.y, p.z);
-      const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), position.clone().normalize());
-      return { position, quaternion, color, speed: hours <= 24 ? 1.5 : hours <= 168 ? 0.95 : 0.55, offset: (index * 0.37) % 1 };
+      const unit = position.clone().normalize();
+      const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), unit);
+      return { position, unit, quaternion, color, speed: hours <= 24 ? 1.5 : hours <= 168 ? 0.95 : 0.55, offset: (index * 0.37) % 1 };
     });
     return list;
   }, [sites]);
@@ -1317,14 +1365,21 @@ function LiveSites({ sites, spin }: { sites: LaunchSummary[]; spin: MutableRefOb
     [meshes],
   );
   const tmp = useMemo(() => ({ m: new THREE.Matrix4(), s: new THREE.Vector3(), c: new THREE.Color() }), []);
-  useFrame(({ clock }) => {
+  useFrame(({ clock, camera }) => {
     if (!data.length) return;
     const state = spin.current;
     const zoom = Math.max(0.55, Math.min(1.9, state.dist / Math.max(1, state.baseDist || 3.5))) * nearScale(state.dist);
     const t = clock.elapsedTime;
+    const lift = markerRadius(0.006, state.dist);
     data.forEach((item, index) => {
       const phase = (t * item.speed * 0.5 + item.offset) % 1;
-      tmp.s.setScalar((0.7 + phase * 2.6) * zoom);
+      // Ground-hugging up close and hidden once behind the horizon.
+      const fade = horizonFade(item.unit, camera.position);
+      item.position.copy(item.unit).multiplyScalar(lift);
+      tmp.s.setScalar(Math.max(1e-4, fade));
+      tmp.m.compose(item.position, item.quaternion, tmp.s);
+      meshes.cores.setMatrixAt(index, tmp.m);
+      tmp.s.setScalar(Math.max(1e-4, (0.7 + phase * 2.6) * zoom * fade));
       tmp.m.compose(item.position, item.quaternion, tmp.s);
       meshes.rings.setMatrixAt(index, tmp.m);
       tmp.c.copy(item.color).multiplyScalar(Math.pow(1 - phase, 1.4) * 1.1);
@@ -1425,10 +1480,15 @@ function BaseMarkers({ spin }: { spin: MutableRefObject<Spin> }) {
     (meshes.pingA.material as THREE.MeshBasicMaterial).opacity = w;
     (meshes.pingB.material as THREE.MeshBasicMaterial).opacity = w;
     const state = spin.current;
-    const zoom = Math.max(0.7, Math.min(1.9, state.dist / Math.max(1, state.baseDist || 3.5))) * nearScale(state.dist);
+    const zoomAll = Math.max(0.7, Math.min(1.9, state.dist / Math.max(1, state.baseDist || 3.5))) * nearScale(state.dist);
     const t = clock.elapsedTime;
     const selected = getGlobePrefs().base;
+    const lift = markerRadius(0.004, state.dist);
     data.forEach((item, index) => {
+      // Ground-hugging up close; shrinks away once behind the horizon (tilted close-up view).
+      const fade = horizonFade(item.unit, camera.position);
+      item.position.copy(item.unit).multiplyScalar(lift);
+      const zoom = zoomAll * Math.max(1e-4, fade);
       const pulse = 1 + 0.12 * Math.sin(t * 3 + index * 1.3);
       tmp.s.setScalar(item.size * zoom);
       tmp.m.compose(item.position, item.quaternion, tmp.s);
@@ -1466,9 +1526,8 @@ function BaseMarkers({ spin }: { spin: MutableRefObject<Spin> }) {
       camera.updateMatrixWorld();
       const dist = camera.position.length();
       tmp.cam.copy(camera.position).divideScalar(Math.max(1e-6, dist));
-      const horizon = 1 / Math.max(1.0001, dist);
       for (const item of data) {
-        const front = item.unit.dot(tmp.cam) > horizon + 0.02;
+        const front = horizonFade(item.unit, camera.position) > 0.3;
         tmp.v.copy(item.position).project(camera);
         baseScreen.set(item.id, { x: (tmp.v.x * 0.5 + 0.5) * size.width, y: (-tmp.v.y * 0.5 + 0.5) * size.height, on: front });
       }
@@ -1490,6 +1549,7 @@ function BaseMarkers({ spin }: { spin: MutableRefObject<Spin> }) {
 /** "Can I see it?" spot: a green dot with a slow pulsing ring, sized like the other markers. */
 function ObserverMarker({ spin }: { spin: MutableRefObject<Spin> }) {
   const group = useRef<THREE.Group>(null);
+  const camera = useThree((state) => state.camera);
   const ring = useRef<THREE.Mesh>(null);
   const [dot, halo] = useMemo(
     () => [
@@ -1503,12 +1563,13 @@ function ObserverMarker({ spin }: { spin: MutableRefObject<Spin> }) {
     if (!g) return;
     g.visible = observerPoint.on;
     if (!observerPoint.on) return;
-    const v = latLonToVec(observerPoint.lat, observerPoint.lon, 1.002);
+    const state = spin.current;
+    const v = latLonToVec(observerPoint.lat, observerPoint.lon, markerRadius(0.002, state.dist));
     g.position.set(v.x, v.y, v.z);
     g.lookAt(v.x * 2, v.y * 2, v.z * 2);
-    const state = spin.current;
+    const fade = horizonFade(g.position.clone().normalize(), camera.position);
     const scale = Math.max(0.55, Math.min(1.9, state.dist / Math.max(1, state.baseDist || 3.5))) * nearScale(state.dist);
-    g.scale.setScalar(scale * 0.012);
+    g.scale.setScalar(Math.max(1e-6, scale * 0.012 * fade));
     const phase = (clock.elapsedTime * 0.6) % 1;
     if (ring.current) ring.current.scale.setScalar(1 + phase * 2.2);
     halo.opacity = 0.6 * (1 - phase);

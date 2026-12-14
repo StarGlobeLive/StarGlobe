@@ -1,3 +1,21 @@
+/**
+ * Aerial perspective, shared by the globe and the deep-zoom tiles so they fade identically: in the low, tilted
+ * horizon view, distant ground dissolves into sunlit blue haze (warm along the terminator), like Cesium's fog.
+ */
+const AERIAL_GLSL = /* glsl */ `
+  vec3 aerial(vec3 color, vec3 posW, float ndl) {
+    float camAlt = length(cameraPosition) - 1.0;
+    float low = 1.0 - smoothstep(0.012, 0.06, camAlt);
+    if (low <= 0.0) return color;
+    float d = length(cameraPosition - posW);
+    float fog = (1.0 - exp(-d * 15.0)) * low;
+    float lit = smoothstep(-0.2, 0.3, ndl);
+    vec3 haze = mix(vec3(0.004, 0.01, 0.03), vec3(0.3, 0.52, 1.0) * 1.15, lit);
+    haze = mix(haze, vec3(1.0, 0.55, 0.3) * 0.9, exp(-pow((ndl - 0.03) / 0.12, 2.0)) * 0.6);
+    return mix(color, haze, fog * 0.72);
+  }
+`;
+
 export const earthVertex = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vNormalW;
@@ -78,6 +96,8 @@ export const earthFragment = /* glsl */ `
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
   }
 
+  ${AERIAL_GLSL}
+
   float ggx(float ndh, float rough) {
     float a = rough * rough;
     float a2 = a * a;
@@ -96,7 +116,9 @@ export const earthFragment = /* glsl */ `
     vec4 rel = texture2D(uRelief, vUv);
     float water = rel.b * uHasMap;
     vec2 nt = (rel.rg * 2.0 - 1.0) * uHasMap * (1.0 - water);
-    vec3 Nb = normalize(vTangentW * nt.x + vBitangentW * nt.y + N * sqrt(max(1.0 - dot(nt, nt), 0.04)));
+    // Terrain relief is exaggerated toward the terminator, where a low sun throws long shadows across mountains.
+    vec2 ntL = nt * (1.25 + 0.85 * (1.0 - smoothstep(0.0, 0.45, ndl)));
+    vec3 Nb = normalize(vTangentW * ntL.x + vBitangentW * ntL.y + N * sqrt(max(1.0 - dot(ntL, ntL), 0.04)));
 
     // Albedo (sRGB texture decoded to linear): NASA Blue Marble NG land + bathymetry-shaded ocean.
     vec3 albedo = mix(vec3(0.01, 0.04, 0.1), texture2D(uEarth, vUv).rgb, uHasMap);
@@ -188,6 +210,8 @@ export const earthFragment = /* glsl */ `
     float auroraVis = oval * polarOnly * clamp(curtain, 0.0, 1.0) * (1.0 - smoothstep(-0.2, 0.12, ndl)) * (1.0 - cloudHere * 0.6);
     color += (vec3(0.12, 1.0, 0.42) * 0.2 + vec3(0.55, 0.2, 0.9) * upper * 0.25) * auroraVis;
 
+    color = aerial(color, vPosW, ndl);
+
     // Filmic tone map, then encode to display sRGB (realistic mode).
     vec3 colR = pow(aces(color * 1.05), vec3(1.0 / 2.2));
 
@@ -263,6 +287,7 @@ export const cloudVertex = /* glsl */ `
 export const cloudFragment = /* glsl */ `
   precision highp float;
   uniform sampler2D uClouds;
+  uniform sampler2D uLights;
   uniform vec3 uSun;
   uniform float uTime;
   uniform float uAmt;
@@ -285,10 +310,20 @@ export const cloudFragment = /* glsl */ `
     float ndl = dot(N, L);
     float ndv = max(dot(N, V), 0.0);
     float lit = smoothstep(-0.12, 0.3, ndl);
+    // Volumetric look: cloud density is treated as a height field, so cloud sides facing the sun brighten and
+    // the far sides fall into shade (strongest at low sun, near the terminator).
+    vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), N) + vec3(1e-5, 0.0, 0.0));
+    vec3 B = cross(N, T);
+    float gx = texture2D(uClouds, cuv + vec2(0.0005, 0.0)).r - texture2D(uClouds, cuv - vec2(0.0005, 0.0)).r;
+    float gy = texture2D(uClouds, cuv + vec2(0.0, 0.001)).r - texture2D(uClouds, cuv - vec2(0.0, 0.001)).r;
+    float relief = clamp(1.0 - 2.0 * (gx * dot(L, T) + gy * dot(L, B)) / max(ndl + 0.3, 0.3), 0.6, 1.35);
     vec3 sunCol = mix(vec3(1.0, 0.5, 0.25), vec3(1.0), smoothstep(0.0, 0.35, ndl));
-    vec3 col = sunCol * (0.08 + 0.92 * max(ndl, 0.0)) * (0.85 + 0.25 * c);
+    vec3 col = sunCol * (0.08 + 0.92 * max(ndl, 0.0)) * (0.85 + 0.25 * c) * relief;
     col += vec3(1.0, 0.95, 0.85) * pow(1.0 - ndv, 4.0) * 0.25 * lit;
     col = mix(vec3(0.012, 0.018, 0.032), col, lit);
+    // At night, clouds over big cities glow faintly orange from the city lights underneath.
+    float under = texture2D(uLights, vUv).r;
+    col += vec3(1.0, 0.58, 0.28) * pow(under, 1.3) * (1.0 - smoothstep(-0.15, 0.05, ndl)) * 0.45;
     col = pow(aces(col), vec3(1.0 / 2.2));
     float a = cov * (0.35 + 0.6 * c) * smoothstep(0.0, 0.12, ndv) * mix(0.55, 1.0, lit);
     gl_FragColor = vec4(col, min(a, 0.85) * uAmt);
@@ -585,6 +620,7 @@ export const tileFragment = /* glsl */ `
   vec3 aces(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
   }
+  ${AERIAL_GLSL}
   void main() {
     vec3 N = normalize(vPosW);
     vec3 L = normalize(uSun);
@@ -601,6 +637,7 @@ export const tileFragment = /* glsl */ `
     float nightAmt = 1.0 - smoothstep(-0.16, 0.06, ndl);
     color += mix(vec3(1.0, 0.55, 0.22), vec3(1.0, 0.86, 0.62), lights) * pow(lights, 1.4) * 1.5 * nightAmt;
     color += vec3(1.0, 0.42, 0.14) * exp(-pow(ndl / 0.1, 2.0)) * 0.07;
+    color = aerial(color, vPosW, ndl);
     vec3 col = pow(aces(color * 1.05), vec3(1.0 / 2.2));
     // Fade with altitude (uFade), in the realistic and launch-sites looks only, and toward the patch edge.
     float edge = 1.0 - smoothstep(uRadius * 0.6, uRadius, length(N - uCenter));
