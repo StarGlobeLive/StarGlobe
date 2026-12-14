@@ -45,12 +45,16 @@ export const earthFragment = /* glsl */ `
   uniform vec3 uSun;
   uniform float uHasMap;
   uniform float uTime;
+  // Cloud drift clock (seconds at the normal rate; the app slows it for real same-day clouds).
+  uniform float uDrift;
   uniform float uLine;
   uniform float uCloudAmt;
   // Globe mode weights (realistic, holographic, launch bases), eased on the CPU so modes cross-fade.
   uniform vec3 uMode;
   // 10-degree graticule visibility (0..1).
   uniform float uGrid;
+  // Planetary Kp index (NOAA SWPC, 0..9): moves the auroral oval toward the equator and brightens it.
+  uniform float uKp;
   varying vec2 vUv;
   varying vec3 vNormalW;
   varying vec3 vPosW;
@@ -128,7 +132,7 @@ export const earthFragment = /* glsl */ `
 
     // Clouds (shared UV drift with the cloud shell) and their shadows, offset toward the sun.
     float band = 1.0 - abs(vUv.y - 0.5) * 2.0;
-    vec2 cuv = vec2(vUv.x + uTime * (0.0006 + 0.00012 * band), vUv.y);
+    vec2 cuv = vec2(vUv.x + uDrift * (0.0006 + 0.00012 * band), vUv.y);
     vec2 sunT = vec2(dot(L, vTangentW), dot(L, vBitangentW));
     float cloudHere = texture2D(uClouds, cuv).r * uCloudAmt;
     float shadow = texture2D(uClouds, cuv + sunT / max(ndl, 0.25) * vec2(0.0013, 0.0026)).r * uCloudAmt;
@@ -200,15 +204,16 @@ export const earthFragment = /* glsl */ `
     float wave = sin(lonM * 7.0 + uTime * 0.21) * 0.012 + sin(lonM * 13.0 - uTime * 0.13 + 1.7) * 0.007;
     // ml is sin(magnetic latitude); the oval sits at ~69.5 deg magnetic latitude -> sin(69.5) = 0.9367.
     float mlat = degrees(asin(clamp(ml, -1.0, 1.0)));
-    float ovalC = 69.5 + wave * 57.3;
+    float kp = clamp(uKp, 0.0, 9.0);
+    float ovalC = 69.5 - 1.8 * (kp - 2.7) + wave * 57.3;
     float oval = exp(-pow((mlat - ovalC) / 2.6, 2.0));
     float curtain = 0.55 + 0.45 * sin(lonM * 23.0 + sin(lonM * 9.0 - uTime * 0.3) * 2.0 + uTime * 0.45);
     curtain *= 0.7 + 0.3 * sin(lonM * 41.0 - uTime * 0.6 + mlat * 0.5);
     float upper = smoothstep(ovalC, ovalC + 3.5, mlat) * exp(-pow((mlat - ovalC - 2.0) / 3.0, 2.0));
-    // Hard cut: nothing below 60 deg magnetic latitude (well clear of mid-latitudes and the tropics).
-    float polarOnly = smoothstep(64.0, 67.0, mlat);
+    // Hard cut a few degrees equatorward of the oval (clear of mid-latitudes unless a big storm pushes it down).
+    float polarOnly = smoothstep(ovalC - 5.5, ovalC - 2.5, mlat);
     float auroraVis = oval * polarOnly * clamp(curtain, 0.0, 1.0) * (1.0 - smoothstep(-0.2, 0.12, ndl)) * (1.0 - cloudHere * 0.6);
-    color += (vec3(0.12, 1.0, 0.42) * 0.2 + vec3(0.55, 0.2, 0.9) * upper * 0.25) * auroraVis;
+    color += (vec3(0.12, 1.0, 0.42) * 0.2 + vec3(0.55, 0.2, 0.9) * upper * 0.25) * auroraVis * (0.55 + 0.17 * kp);
 
     color = aerial(color, vPosW, ndl);
 
@@ -291,6 +296,7 @@ export const cloudFragment = /* glsl */ `
   uniform vec3 uSun;
   uniform float uTime;
   uniform float uAmt;
+  uniform float uDrift;
   varying vec2 vUv;
   varying vec3 vNormalW;
   varying vec3 vPosW;
@@ -301,7 +307,7 @@ export const cloudFragment = /* glsl */ `
 
   void main() {
     float band = 1.0 - abs(vUv.y - 0.5) * 2.0;
-    vec2 cuv = vec2(vUv.x + uTime * (0.0006 + 0.00012 * band), vUv.y);
+    vec2 cuv = vec2(vUv.x + uDrift * (0.0006 + 0.00012 * band), vUv.y);
     float c = texture2D(uClouds, cuv).r;
     float cov = smoothstep(0.06, 0.85, c);
     vec3 N = normalize(vNormalW);
@@ -345,10 +351,18 @@ export const skyFragment = /* glsl */ `
   uniform sampler2D uMilky;
   uniform float uHasSky;
   uniform vec3 uSun;
+  // Texel size of the backdrop and unsharp-mask strength (0 = off; on for the high-res iPad/desktop map).
+  uniform vec2 uTexel;
+  uniform float uSharp;
   varying vec2 vUv;
   varying vec3 vPosW;
   void main() {
     vec3 milky = texture2D(uMilky, vUv).rgb;
+    if (uSharp > 0.0) {
+      vec3 blur = (texture2D(uMilky, vUv + vec2(uTexel.x, 0.0)).rgb + texture2D(uMilky, vUv - vec2(uTexel.x, 0.0)).rgb
+        + texture2D(uMilky, vUv + vec2(0.0, uTexel.y)).rgb + texture2D(uMilky, vUv - vec2(0.0, uTexel.y)).rgb) * 0.25;
+      milky = max(milky + (milky - blur) * uSharp, 0.0);
+    }
     milky = pow(max(milky, 0.0), vec3(0.85)) * 1.25;
     milky.g *= 0.82;
     // Sun glare: stars and the astrophoto backdrop dim smoothly inside a wide cone around the sun.
@@ -361,11 +375,24 @@ export const skyFragment = /* glsl */ `
 
 /** Procedural star points that fade near the sun's glare (replaces plain PointsMaterial). */
 export const starVertex = /* glsl */ `
+  attribute vec3 aColor;
+  attribute float aPhase;
+  attribute float aSize;
   uniform float uSize;
+  uniform float uTime;
+  uniform float uTwinkle;
   varying vec3 vPosW;
+  varying vec3 vColor;
+  varying float vTw;
+  varying float vSize;
   void main() {
     vPosW = (modelMatrix * vec4(position, 1.0)).xyz;
-    gl_PointSize = uSize;
+    vColor = aColor;
+    // Gentle scintillation: two slow, incommensurate sines per star.
+    float tw = 1.0 + uTwinkle * sin(uTime * (1.3 + aPhase * 2.1) + aPhase * 40.0) * sin(uTime * 0.7 + aPhase * 13.0);
+    vTw = tw;
+    vSize = uSize * aSize * (0.85 + 0.15 * tw);
+    gl_PointSize = vSize;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
@@ -376,10 +403,16 @@ export const starFragment = /* glsl */ `
   uniform float uOpacity;
   uniform vec3 uSun;
   varying vec3 vPosW;
+  varying vec3 vColor;
+  varying float vTw;
+  varying float vSize;
   void main() {
     float c = dot(normalize(vPosW - cameraPosition), normalize(uSun));
     float glare = smoothstep(0.55, 0.995, c);
-    gl_FragColor = vec4(uColor, uOpacity * (1.0 - 0.9 * glare));
+    // Bigger stars get a soft round core; tiny ones stay a crisp pixel.
+    float d = length(gl_PointCoord - 0.5);
+    float disc = vSize < 2.5 ? 1.0 : smoothstep(0.5, 0.12, d);
+    gl_FragColor = vec4(uColor * vColor, uOpacity * disc * clamp(vTw, 0.0, 1.4) * (1.0 - 0.9 * glare));
   }
 `;
 
@@ -595,11 +628,36 @@ export const sparkFragment = /* glsl */ `
 
 /** Deep-zoom satellite tile patch, lit like the globe (same sun, twilight, night and city lights) and faded by altitude. */
 export const tileVertex = /* glsl */ `
+  // Optional terrain: a Terrarium-encoded elevation tile (metres = R*256 + G + B/256 - 32768) displaces the patch
+  // (heights exaggerated by uHeightAmt) and tilts the lighting normal. uTexelM = ground metres per height texel.
+  uniform sampler2D uHeight;
+  uniform float uHeightAmt;
+  uniform float uTexelM;
   varying vec2 vUv;
   varying vec3 vPosW;
+  varying vec3 vTerrN;
+  float heightAt(vec2 uv) {
+    vec2 c = clamp(uv, 0.0, 1.0) * (255.0 / 256.0) + 0.5 / 256.0;
+    vec3 t = texture2D(uHeight, c).rgb * 255.0;
+    return max(0.0, t.r * 256.0 + t.g + t.b / 256.0 - 32768.0);
+  }
   void main() {
     vUv = uv;
-    vec4 world = modelMatrix * vec4(position, 1.0);
+    vec3 n0 = normalize(position);
+    vec3 pos = position;
+    vec3 nt = n0;
+    if (uHeightAmt > 0.0) {
+      float e = 1.0 / 256.0;
+      float hx = heightAt(uv + vec2(e, 0.0)) - heightAt(uv - vec2(e, 0.0));
+      float hy = heightAt(uv + vec2(0.0, e)) - heightAt(uv - vec2(0.0, e));
+      vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), n0) + vec3(1e-5, 0.0, 0.0));
+      vec3 north = cross(n0, east);
+      float k = uHeightAmt / (2.0 * max(uTexelM, 1.0));
+      nt = normalize(n0 - (east * hx + north * hy) * k);
+      pos = n0 * (length(position) + heightAt(uv) * uHeightAmt / 6371000.0);
+    }
+    vTerrN = nt;
+    vec4 world = modelMatrix * vec4(pos, 1.0);
     vPosW = world.xyz;
     gl_Position = projectionMatrix * viewMatrix * world;
   }
@@ -616,6 +674,7 @@ export const tileFragment = /* glsl */ `
   uniform float uFade;
   varying vec2 vUv;
   varying vec3 vPosW;
+  varying vec3 vTerrN;
   const float PI = 3.14159265;
   vec3 aces(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
@@ -629,7 +688,7 @@ export const tileFragment = /* glsl */ `
     vec3 albedo = texture2D(uMap, vUv).rgb * 0.8;
     float dayMask = smoothstep(-0.12, 0.16, ndl);
     vec3 sunCol = mix(vec3(1.0, 0.46, 0.2), vec3(1.0, 0.97, 0.93), smoothstep(-0.02, 0.32, ndl)) * 2.6;
-    float lit = max(ndl, 0.0) * smoothstep(-0.04, 0.12, ndl);
+    float lit = max(dot(normalize(vTerrN), L), 0.0) * smoothstep(-0.04, 0.12, ndl);
     vec3 color = albedo * sunCol * lit;
     color += (albedo * vec3(0.13, 0.17, 0.3) + vec3(0.004, 0.009, 0.022)) * (1.0 - dayMask);
     vec2 guv = vec2(fract(atan(N.z, -N.x) / (2.0 * PI)), asin(clamp(N.y, -1.0, 1.0)) / PI + 0.5);
@@ -645,3 +704,24 @@ export const tileFragment = /* glsl */ `
   }
 `;
 
+
+/** Flight-path curtain: a translucent wall from the ground track up to the trajectory, brightest along the top edge. */
+export const ribbonVertex = /* glsl */ `
+  attribute float aT;
+  varying float vT;
+  void main() {
+    vT = aT;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+export const ribbonFragment = /* glsl */ `
+  precision highp float;
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  varying float vT;
+  void main() {
+    float a = uOpacity * (0.03 + 0.4 * pow(vT, 2.2) + 0.35 * smoothstep(0.94, 1.0, vT));
+    gl_FragColor = vec4(uColor, a);
+  }
+`;

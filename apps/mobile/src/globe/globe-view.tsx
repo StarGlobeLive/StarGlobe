@@ -256,7 +256,7 @@ export function GlobeView({
           </Text>
         </Animated.View>
         {tileCredit ? (
-          <Text pointerEvents="none" numberOfLines={4} style={[styles.credit, { top: zoomTop + 2 }]}>
+          <Text pointerEvents="none" numberOfLines={7} style={[styles.credit, { top: zoomTop + 2 }]}>
             {tileCredit}
           </Text>
         ) : null}

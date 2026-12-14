@@ -1,6 +1,7 @@
 import {
   approximateTrajectory,
   boosterProgress,
+  currentReadiness,
   clusterSites,
   replayProfileFor,
   liveMilestones,
@@ -21,8 +22,8 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type MutableRefObject, type RefObject } from "react";
 import * as THREE from "three";
 import { decimateTrack, latLonToVec, lerpAngle, viewAngles } from "./math";
-import { SatelliteTiles, viewCenter, viewState } from "./tiles";
-import { atmosFragment, atmosVertex, billVertex, cloudFragment, cloudVertex, earthFragment, earthVertex, moonFragment, skyFragment, skyVertex, ghostFragment, starFragment, starVertex, sparkFragment, sparkVertex, sunGlowFragment, trailFragment, trailVertex } from "./shaders";
+import { SatelliteTiles, setCreditPart, viewCenter, viewState } from "./tiles";
+import { atmosFragment, atmosVertex, billVertex, cloudFragment, cloudVertex, earthFragment, earthVertex, moonFragment, skyFragment, skyVertex, ghostFragment, starFragment, starVertex, sparkFragment, sparkVertex, sunGlowFragment, trailFragment, trailVertex, ribbonFragment, ribbonVertex } from "./shaders";
 
 const ALT = 4.6;
 const earthAsset = require("../../assets/textures/earth.jpg") as number;
@@ -75,6 +76,80 @@ function horizonFade(unit: THREE.Vector3, cam: THREE.Vector3) {
   const ang = Math.acos(Math.max(-1, Math.min(1, facing)));
   return Math.max(0, Math.min(1, (edge - ang) / (0.12 * edge + 1e-4)));
 }
+/** Device memory in GB where known (the app sets __starglobeMemGB from expo-device; Chromium reports deviceMemory). */
+function memGB(): number | undefined {
+  return (globalThis as { __starglobeMemGB?: number }).__starglobeMemGB ?? (typeof navigator !== "undefined" ? (navigator as { deviceMemory?: number }).deviceMemory : undefined);
+}
+/** Low-memory devices skip the optional extras (live clouds, terrain, pad models) and use lighter effects. */
+function isLite() {
+  const mem = memGB();
+  return mem !== undefined && mem < 3.2;
+}
+/** Same-origin on the website; absolute for the app. */
+const SITE_ORIGIN = typeof window !== "undefined" && typeof window.location?.origin === "string" && window.location.origin.startsWith("http") ? "" : "https://star-globe.vercel.app";
+/** Remote image as a texture, with a timeout so a slow server never blocks anything (the caller keeps its fallback). */
+function loadUrlTexture(url: string, color: boolean, timeoutMs: number) {
+  return new Promise<THREE.Texture>((resolve, reject) => {
+    let done = false;
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      reject(new Error("timeout"));
+    }, timeoutMs);
+    new THREE.TextureLoader().load(
+      url,
+      (texture) => {
+        clearTimeout(timer);
+        if (done) {
+          texture.dispose();
+          return;
+        }
+        done = true;
+        texture.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        texture.anisotropy = 4;
+        texture.needsUpdate = true;
+        resolve(texture);
+      },
+      undefined,
+      () => {
+        clearTimeout(timer);
+        if (done) return;
+        done = true;
+        reject(new Error("load"));
+      },
+    );
+  });
+}
+const utcDay = (offsetDays = 0) => new Date(Date.now() + offsetDays * 86400000).toISOString().slice(0, 10);
+
+/** Aurora strength from NOAA SWPC's planetary Kp index (refreshed every 30 min; 2.7 = the old fixed look). */
+const kpUniform = { value: 2.7 };
+const kpState = { kp: NaN, at: 0 };
+function refreshKp() {
+  if (Date.now() - kpState.at < 30 * 60 * 1000) return;
+  kpState.at = Date.now();
+  const abort = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = setTimeout(() => abort?.abort(), 10000);
+  fetch("https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json", abort ? { signal: abort.signal } : undefined)
+    .then((response) => (response.ok ? response.json() : null))
+    .then((rows: unknown) => {
+      if (!Array.isArray(rows) || !rows.length) return;
+      const last = rows[rows.length - 1] as unknown;
+      const raw = Array.isArray(last) ? last[1] : (last as { Kp?: unknown; kp_index?: unknown })?.Kp ?? (last as { kp_index?: unknown })?.kp_index;
+      const kp = typeof raw === "number" ? raw : Number.parseFloat(String(raw));
+      if (Number.isFinite(kp) && kp >= 0 && kp <= 9) {
+        kpState.kp = kp;
+        kpUniform.value = kp;
+      }
+    })
+    .catch(() => {
+      kpState.at = Date.now() - 25 * 60 * 1000;
+    })
+    .finally(() => clearTimeout(timer));
+}
+
+/** Same-day clouds (NASA GIBS VIIRS, processed by the website's /api/clouds route); the bundled map stays as fallback. */
+const liveClouds = { day: "", imagery: "", on: false };
 const lineUniform = { value: 0 };
 /** The cinematic intro plays once per app launch (module scope), and any touch skips it. */
 let introPlayed = false;
@@ -167,13 +242,15 @@ function Earth() {
     const mem = (globalThis as { __starglobeMemGB?: number }).__starglobeMemGB ?? (typeof navigator !== "undefined" ? (navigator as { deviceMemory?: number }).deviceMemory : undefined);
     const tiny = max < 4096 || (mem !== undefined && mem <= 2.2);
     const lite = tiny || (mem !== undefined && mem < 3.2);
-    return { earth: !lite && max >= 8192 && Math.min(size.width, size.height) >= 700, geo: !lite && max >= 8192, tiny };
+    return { earth: !lite && max >= 8192 && Math.min(size.width, size.height) >= 700, geo: !lite && max >= 8192, tiny, lite };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gl]);
   const [material, cloudMaterial] = useMemo(() => {
     const blank = blankTexture();
     // One uniform object shared by both materials, so the clouds see the same city-lights map as the ground.
     const lightsU = { value: blank as THREE.Texture };
+    // Cloud drift clock shared by the ground shadows and the shell (slowed right down for real same-day clouds).
+    const driftU = { value: 0 };
     const earth = new THREE.ShaderMaterial({
       uniforms: {
         uEarth: { value: blank },
@@ -188,13 +265,15 @@ function Earth() {
         uCloudAmt: { value: 1 },
         uMode: modeUniform,
         uGrid: gridUniform,
+        uKp: kpUniform,
+        uDrift: driftU,
       },
       vertexShader: earthVertex,
       fragmentShader: earthFragment,
       toneMapped: false,
     });
     const clouds = new THREE.ShaderMaterial({
-      uniforms: { uClouds: { value: blank }, uLights: lightsU, uSun: sunUniform, uTime: { value: 0 }, uAmt: { value: 0 } },
+      uniforms: { uClouds: { value: blank }, uLights: lightsU, uSun: sunUniform, uTime: { value: 0 }, uAmt: { value: 0 }, uDrift: driftU },
       vertexShader: cloudVertex,
       fragmentShader: cloudFragment,
       transparent: true,
@@ -203,6 +282,47 @@ function Earth() {
     });
     return [earth, clouds];
   }, []);
+
+  // Same-day clouds: fetched once the bundled maps are in, re-checked every 30 min for a new UTC day.
+  const loadLiveRef = useRef<() => void>(() => undefined);
+  const loadLive = () => loadLiveRef.current();
+  useEffect(() => {
+    let alive = true;
+    loadLiveRef.current = () => {
+      const day = utcDay();
+      if (liveClouds.day === day) return;
+      liveClouds.day = day;
+      loadUrlTexture(SITE_ORIGIN + "/api/clouds?d=" + day, false, 30000)
+        .then((texture) => {
+          if (!alive) {
+            texture.dispose();
+            return;
+          }
+          texture.wrapS = THREE.RepeatWrapping;
+          texture.needsUpdate = true;
+          const old = cloudMaterial.uniforms.uClouds!.value as THREE.Texture;
+          material.uniforms.uClouds!.value = texture;
+          cloudMaterial.uniforms.uClouds!.value = texture;
+          if (old && old !== texture && old.image) old.dispose();
+          liveClouds.on = true;
+          liveClouds.imagery = utcDay(-1);
+          (material.uniforms.uDrift as { value: number }).value = 0;
+        })
+        .catch(() => {
+          // Keep the current map; try again on the next check.
+          liveClouds.day = "";
+        });
+    };
+    refreshKp();
+    const timer = setInterval(() => {
+      refreshKp();
+      if (!hiRes.lite && (liveClouds.on || liveClouds.day === "")) loadLiveRef.current();
+    }, 30 * 60 * 1000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [material, cloudMaterial, hiRes.lite]);
 
   useEffect(() => {
     let alive = true;
@@ -249,6 +369,7 @@ function Earth() {
         // Free the quick 2K copies that were replaced.
         const inUse = new Set([material.uniforms.uEarth!.value, material.uniforms.uRelief!.value, material.uniforms.uLights!.value]);
         for (const texture of quick) if (!inUse.has(texture)) texture.dispose();
+        if (!hiRes.lite) loadLive();
       })
       .catch(() => {
         if (!quick.length) material.uniforms.uHasMap!.value = 0;
@@ -258,9 +379,21 @@ function Earth() {
     };
   }, [material, cloudMaterial, hiRes]);
 
+  const creditTick = useRef(0);
   useFrame(({ clock, camera }, delta) => {
     easePrefs(clock.elapsedTime, delta);
     material.uniforms.uTime!.value = clock.elapsedTime;
+    (material.uniforms.uDrift as { value: number }).value += Math.min(delta, 0.1) * (liveClouds.on ? 0.01 : 1);
+    creditTick.current += delta;
+    if (creditTick.current > 1) {
+      creditTick.current = 0;
+      // Credits only while zoomed in (between the cloud fade-out and ~9,000 km), so the overview stays clean.
+      const h = camera.position.length() - 1;
+      const mid = h > 0.11 && h < 1.4;
+      const realistic = modeUniform.value.x > 0.5;
+      setCreditPart("clouds", mid && realistic && liveClouds.on && cloudTarget > 0.5 ? "Clouds: NASA GIBS, NOAA-20/21 VIIRS (" + liveClouds.imagery + ")" : "");
+      setCreditPart("kp", mid && realistic && Number.isFinite(kpState.kp) ? "Aurora: Kp " + kpState.kp.toFixed(1) + ", NOAA SWPC" : "");
+    }
     // Clouds clear away below ~700 km so the deep-zoom imagery stays visible.
     const alt = camera.position.length() - 1;
     const clear = Math.min(1, Math.max(0, (alt - 0.03) / 0.08));
@@ -282,13 +415,17 @@ function Earth() {
       <mesh material={cloudMaterial} scale={1.007} renderOrder={-1}>
         <sphereGeometry args={[1, 96, 64]} />
       </mesh>
-      <SatelliteTiles uniforms={material.uniforms} />
+      <SatelliteTiles uniforms={material.uniforms} terrain={!hiRes.lite && (gl.capabilities?.maxVertexTextures ?? 0) > 0} />
     </group>
   );
 }
 
 function Sky({ spin }: { spin: MutableRefObject<Spin> }) {
   const drift = useRef<THREE.Group>(null);
+  const gl = useThree((state) => state.gl);
+  const size = useThree((state) => state.size);
+  // iPad/desktop: a sharper 4K Milky Way (NASA SVS Deep Star Maps 2020) streamed from the website after the bundled one.
+  const sharpSky = useMemo(() => !isLite() && (gl.capabilities?.maxTextureSize ?? 4096) >= 8192 && Math.min(size.width, size.height) >= 700, [gl]); // eslint-disable-line react-hooks/exhaustive-deps
   // Slow drift plus parallax: the backdrop follows the camera yaw (82%), so it moves far less than the globe.
   useFrame(({ clock }) => {
     if (drift.current) drift.current.rotation.y = spin.current.yaw * 0.82 + clock.elapsedTime * 0.004;
@@ -296,7 +433,7 @@ function Sky({ spin }: { spin: MutableRefObject<Spin> }) {
   const material = useMemo(
     () =>
       new THREE.ShaderMaterial({
-        uniforms: { uMilky: { value: blankTexture() }, uHasSky: { value: 0 }, uSun: sunUniform },
+        uniforms: { uMilky: { value: blankTexture() }, uHasSky: { value: 0 }, uSun: sunUniform, uTexel: { value: new THREE.Vector2(1 / 3072, 1 / 1536) }, uSharp: { value: 0 } },
         vertexShader: skyVertex,
         fragmentShader: skyFragment,
         side: THREE.BackSide,
@@ -313,6 +450,19 @@ function Sky({ spin }: { spin: MutableRefObject<Spin> }) {
           if (!alive) return;
           material.uniforms.uMilky!.value = texture;
           material.uniforms.uHasSky!.value = 1;
+          if (!sharpSky) return;
+          loadUrlTexture(SITE_ORIGIN + "/textures/milkyway-4k.jpg", true, 30000)
+            .then((big) => {
+              if (!alive) {
+                big.dispose();
+                return;
+              }
+              material.uniforms.uMilky!.value = big;
+              (material.uniforms.uTexel!.value as THREE.Vector2).set(1 / 4096, 1 / 2048);
+              material.uniforms.uSharp!.value = 0.3;
+              texture.dispose();
+            })
+            .catch(() => undefined);
         })
         .catch(() => undefined);
     }, 350);
@@ -320,11 +470,27 @@ function Sky({ spin }: { spin: MutableRefObject<Spin> }) {
       alive = false;
       clearTimeout(timer);
     };
-  }, [material]);
+  }, [material, sharpSky]);
   const { dim, bright, dimMat, brightMat } = useMemo(() => {
-    const make = (count: number) => {
+    // Star colours by rough spectral class share (blue-white, white, yellow-white, orange, red).
+    const palette: [number, number, number, number][] = [
+      [0.2, 0.72, 0.82, 1.0],
+      [0.55, 1.0, 1.0, 1.0],
+      [0.8, 1.0, 0.94, 0.84],
+      [0.95, 1.0, 0.8, 0.6],
+      [1.0, 1.0, 0.66, 0.5],
+    ];
+    const make = (count: number, minSize: number, maxSize: number) => {
       const positions = new Float32Array(count * 3);
+      const colors = new Float32Array(count * 3);
+      const phases = new Float32Array(count);
+      const sizes = new Float32Array(count);
       for (let index = 0; index < count; index += 1) {
+        const pick = Math.random();
+        const tone = palette.find((entry) => pick <= entry[0]) ?? palette[1]!;
+        colors.set([tone[1], tone[2], tone[3]], index * 3);
+        phases[index] = Math.random();
+        sizes[index] = minSize + Math.random() * (maxSize - minSize);
         const radius = 12 + Math.random() * 6;
         const theta = Math.random() * Math.PI * 2;
         const phi = Math.acos(2 * Math.random() - 1);
@@ -332,19 +498,23 @@ function Sky({ spin }: { spin: MutableRefObject<Spin> }) {
         positions[index * 3 + 1] = radius * Math.cos(phi);
         positions[index * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
       }
-      return positions;
+      return { positions, colors, phases, sizes };
     };
     const starMaterial = (color: string, size: number, opacity: number) =>
       new THREE.ShaderMaterial({
-        uniforms: { uColor: { value: new THREE.Color(color) }, uSize: { value: size }, uOpacity: { value: opacity }, uSun: sunUniform },
+        uniforms: { uColor: { value: new THREE.Color(color) }, uSize: { value: size }, uOpacity: { value: opacity }, uSun: sunUniform, uTime: { value: 0 }, uTwinkle: { value: 0.22 } },
         vertexShader: starVertex,
         fragmentShader: starFragment,
         transparent: true,
         depthWrite: false,
         toneMapped: false,
       });
-    return { dim: make(1100), bright: make(130), dimMat: starMaterial("#b9d8ee", 1.5, 0.7), brightMat: starMaterial("#eaf8ff", 2.6, 0.95) };
+    return { dim: make(1100, 0.8, 1.25), bright: make(130, 0.9, 1.45), dimMat: starMaterial("#d6e6f2", 1.5, 0.7), brightMat: starMaterial("#f4fbff", 2.6, 0.95) };
   }, []);
+  useFrame(({ clock }) => {
+    dimMat.uniforms.uTime!.value = clock.elapsedTime;
+    brightMat.uniforms.uTime!.value = clock.elapsedTime;
+  });
   return (
     <group ref={drift}>
       <mesh material={material}>
@@ -352,12 +522,18 @@ function Sky({ spin }: { spin: MutableRefObject<Spin> }) {
       </mesh>
       <points material={dimMat}>
         <bufferGeometry>
-          <bufferAttribute attach="attributes-position" args={[dim, 3]} />
+          <bufferAttribute attach="attributes-position" args={[dim.positions, 3]} />
+          <bufferAttribute attach="attributes-aColor" args={[dim.colors, 3]} />
+          <bufferAttribute attach="attributes-aPhase" args={[dim.phases, 1]} />
+          <bufferAttribute attach="attributes-aSize" args={[dim.sizes, 1]} />
         </bufferGeometry>
       </points>
       <points material={brightMat}>
         <bufferGeometry>
-          <bufferAttribute attach="attributes-position" args={[bright, 3]} />
+          <bufferAttribute attach="attributes-position" args={[bright.positions, 3]} />
+          <bufferAttribute attach="attributes-aColor" args={[bright.colors, 3]} />
+          <bufferAttribute attach="attributes-aPhase" args={[bright.phases, 1]} />
+          <bufferAttribute attach="attributes-aSize" args={[bright.sizes, 1]} />
         </bufferGeometry>
       </points>
     </group>
@@ -739,6 +915,76 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
     const pad = place(launch.pad.latitude, launch.pad.longitude);
     return { sep, land, pad, booster: place(land.lat, land.lon), ship: place(end.lat, end.lon), shipLands: end.altKm < 5 };
   }, [points, profile, launch.pad.latitude, launch.pad.longitude]);
+  // 3D flight-path curtain from the ground track up to the (approximate, altitude-exaggerated) trajectory, plus its
+  // dark ground shadow; both are revealed with the contrail.
+  const ribbon = useMemo(() => {
+    const n = points.length;
+    const positions = new Float32Array(n * 6);
+    const heights = new Float32Array(n * 2);
+    const ground = new Float32Array(n * 3);
+    points.forEach((point, index) => {
+      const top = liftVec(point.lat, point.lon, sampleReplay(profile, point.tSec).altKm);
+      const low = liftVec(point.lat, point.lon, 0.4);
+      const shade = liftVec(point.lat, point.lon, 0.25);
+      positions.set([top.x, top.y, top.z, low.x, low.y, low.z], index * 6);
+      heights[index * 2] = 1;
+      heights[index * 2 + 1] = 0;
+      ground.set([shade.x, shade.y, shade.z], index * 3);
+    });
+    const index: number[] = [];
+    for (let i = 0; i < n - 1; i += 1) {
+      const a = i * 2;
+      index.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute("aT", new THREE.BufferAttribute(heights, 1));
+    geometry.setIndex(index);
+    geometry.setDrawRange(0, 0);
+    const material = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(color) }, uOpacity: { value: 0.85 } },
+      vertexShader: ribbonVertex,
+      fragmentShader: ribbonFragment,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    const shadowGeometry = new THREE.BufferGeometry();
+    shadowGeometry.setAttribute("position", new THREE.BufferAttribute(ground, 3));
+    shadowGeometry.setDrawRange(0, 0);
+    const shadow = new THREE.Line(shadowGeometry, new THREE.LineBasicMaterial({ color: "#02060c", transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false }));
+    shadow.frustumCulled = false;
+    return { mesh, shadow };
+  }, [points, profile, color]);
+  // Exhaust plumes and re-entry plasma: one pooled, additive Points draw (smaller pool on low-memory devices).
+  const lite = useMemo(() => isLite(), []);
+  const fx = useMemo(() => {
+    const count = lite ? 56 : 140;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+    geometry.setAttribute("aColor", new THREE.BufferAttribute(new Float32Array(count * 4), 4));
+    const material = new THREE.ShaderMaterial({
+      vertexShader: sparkVertex,
+      fragmentShader: sparkFragment,
+      uniforms: { uScale: { value: 8 } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    const object = new THREE.Points(geometry, material);
+    object.frustumCulled = false;
+    return { object, count, vel: new Float32Array(count * 3), age: new Float32Array(count).fill(9), life: new Float32Array(count).fill(1), tint: new Float32Array(count * 3), next: 0, acc: 0 };
+  }, [lite]);
+  const glow = useRef<THREE.Mesh>(null);
+  const boosterGlow = useRef<THREE.Mesh>(null);
+  const travel = useMemo(() => new THREE.Vector3(), []);
+  const upTmp = useMemo(() => new THREE.Vector3(), []);
+  const nozzle = useMemo(() => new THREE.Vector3(), []);
   // Amber booster return arc.
   const arc = useMemo(() => {
     const count = 48;
@@ -778,12 +1024,29 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
   const lastT = useRef<number | null>(null);
   const flicker = useRef(0);
   useEffect(() => () => {
-    [path, arc.line, sparks].forEach((object) => {
+    [path, arc.line, sparks, ribbon.mesh, ribbon.shadow, fx.object].forEach((object) => {
       object.geometry.dispose();
       (object.material as THREE.Material).dispose();
     });
     Object.values(parts).forEach((item) => (item as { dispose?: () => void }).dispose?.());
-  }, [path, arc, sparks, parts]);
+  }, [path, arc, sparks, parts, ribbon, fx]);
+
+  /** Spawn up to `n` particles at `from`, streaming along `out` with some spread. */
+  const emit = (from: THREE.Vector3, out: THREE.Vector3, speed: number, spread: number, rgb: [number, number, number], life: number, n: number) => {
+    const position = fx.object.geometry.getAttribute("position") as THREE.BufferAttribute;
+    for (let k = 0; k < n; k += 1) {
+      const i = fx.next;
+      fx.next = (fx.next + 1) % fx.count;
+      position.setXYZ(i, from.x, from.y, from.z);
+      const r = () => (Math.random() * 2 - 1) * spread;
+      fx.vel[i * 3] = out.x * speed + r();
+      fx.vel[i * 3 + 1] = out.y * speed + r();
+      fx.vel[i * 3 + 2] = out.z * speed + r();
+      fx.age[i] = 0;
+      fx.life[i] = life * (0.7 + Math.random() * 0.6);
+      fx.tint.set(rgb, i * 3);
+    }
+  };
 
   const fire = (slot: number, center: THREE.Vector3, palette: "warm" | "gold", count: number, reach: number, now: number) => {
     const normal = center.clone().normalize();
@@ -835,6 +1098,8 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
     if (count !== drawn.current) {
       drawn.current = count;
       path.geometry.setDrawRange(0, count);
+      ribbon.mesh.geometry.setDrawRange(0, Math.max(0, count - 1) * 6);
+      ribbon.shadow.geometry.setDrawRange(0, count);
     }
     if (light.current) light.current.position.copy(sunDir).multiplyScalar(6);
     const scale = 0.05 * Math.min(1.8, Math.max(0.85, camera.position.length() / 2.4));
@@ -848,6 +1113,7 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
       dir.copy(liftVec(next.lat, next.lon, sampleReplay(profile, sample.tSec + ahead).altKm)).sub(pos);
       if (t < 0.5 || dir.lengthSq() < 1e-12) dir.copy(pos);
       dir.normalize();
+      travel.copy(dir);
       if (sample.flip) dir.negate();
       quat.setFromUnitVectors(UP, dir);
       ship.current.quaternion.slerp(quat, t < 1 ? 1 : Math.min(1, delta * 4));
@@ -888,6 +1154,77 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
         if (step !== arcDrawn.current) {
           arcDrawn.current = step;
           arc.line.geometry.setDrawRange(0, step);
+        }
+      }
+    }
+    // Exhaust and plasma particles: emitted from each burning nozzle (and around the ship during re-entry), then
+    // drifting back, expanding and fading. Emission is time-based so the pool load is the same at any frame rate.
+    {
+      const dt = Math.min(delta, 0.05);
+      fx.acc += dt * (lite ? 30 : 60);
+      let budget = Math.floor(fx.acc);
+      fx.acc -= budget;
+      const speed = scale * 4;
+      if (ship.current && budget > 0) {
+        upTmp.copy(UP).applyQuaternion(ship.current.quaternion);
+        if (lowerPlume.current?.visible) {
+          emit(ship.current.position, upTmp.clone().negate(), speed, speed * 0.18, [1.0, 0.62, 0.28], 0.8, Math.min(2, budget));
+          budget -= 2;
+        }
+        if (upperPlume.current?.visible && budget > 0) {
+          nozzle.copy(ship.current.position).addScaledVector(upTmp, 0.62 * scale);
+          emit(nozzle, upTmp.clone().negate(), speed * 0.8, speed * 0.12, [1.0, 0.78, 0.5], 0.6, 1);
+          budget -= 1;
+        }
+        if (sample.reentry && budget > 0) {
+          emit(ship.current.position, travel.clone().negate(), speed * 0.9, speed * 0.25, Math.random() < 0.5 ? [1.0, 0.42, 0.62] : [1.0, 0.55, 0.22], 0.7, Math.min(2, budget));
+          budget -= 2;
+        }
+      }
+      if (booster.current?.visible && boosterPlume.current?.visible && budget > 0) {
+        upTmp.copy(UP).applyQuaternion(booster.current.quaternion);
+        emit(booster.current.position, upTmp.clone().negate(), speed * 0.9, speed * 0.16, [1.0, 0.6, 0.3], 0.6, 1);
+      }
+      const position = fx.object.geometry.getAttribute("position") as THREE.BufferAttribute;
+      const tint = fx.object.geometry.getAttribute("aColor") as THREE.BufferAttribute;
+      let alive = false;
+      for (let i = 0; i < fx.count; i += 1) {
+        if (fx.age[i]! >= fx.life[i]!) {
+          if (tint.getW(i) !== 0) tint.setW(i, 0);
+          continue;
+        }
+        alive = true;
+        fx.age[i] = fx.age[i]! + dt;
+        const drag = 1 - dt * 1.6;
+        fx.vel[i * 3] = fx.vel[i * 3]! * drag;
+        fx.vel[i * 3 + 1] = fx.vel[i * 3 + 1]! * drag;
+        fx.vel[i * 3 + 2] = fx.vel[i * 3 + 2]! * drag;
+        position.setXYZ(i, position.getX(i) + fx.vel[i * 3]! * dt, position.getY(i) + fx.vel[i * 3 + 1]! * dt, position.getZ(i) + fx.vel[i * 3 + 2]! * dt);
+        const fade = Math.pow(Math.max(0, 1 - fx.age[i]! / fx.life[i]!), 1.5);
+        tint.setXYZW(i, fx.tint[i * 3]!, fx.tint[i * 3 + 1]!, fx.tint[i * 3 + 2]!, fade * 0.9);
+      }
+      fx.object.visible = alive;
+      position.needsUpdate = true;
+      tint.needsUpdate = true;
+      (fx.object.material as THREE.ShaderMaterial).uniforms.uScale!.value = (lite ? 6 : 8) * dpr;
+      // Re-entry glow: a flickering plasma sheath around the ship, and a dimmer one on the descending booster.
+      if (glow.current) {
+        const on = Boolean(sample.reentry && ship.current);
+        glow.current.visible = on;
+        if (on && ship.current) {
+          glow.current.position.copy(ship.current.position).addScaledVector(travel, scale * 0.3);
+          glow.current.scale.setScalar(scale * (0.42 + 0.08 * flicker.current));
+          (glow.current.material as THREE.MeshBasicMaterial).opacity = 0.5 * flicker.current;
+        }
+      }
+      if (boosterGlow.current) {
+        const progress = sample.separated ? boosterProgress(profile, sample.tSec) : 0;
+        const on = Boolean(booster.current?.visible) && progress > 0.55 && progress < 0.86 && !sample.boosterFlame;
+        boosterGlow.current.visible = on;
+        if (on && booster.current) {
+          boosterGlow.current.position.copy(booster.current.position);
+          boosterGlow.current.scale.setScalar(scale * (0.3 + 0.06 * flicker.current));
+          (boosterGlow.current.material as THREE.MeshBasicMaterial).opacity = 0.35 * flicker.current;
         }
       }
     }
@@ -973,9 +1310,20 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
     <group>
       <ambientLight intensity={0.5} />
       <directionalLight ref={light} intensity={2.2} />
+      <primitive object={ribbon.shadow} />
+      <primitive object={ribbon.mesh} />
       <primitive object={path} />
       <primitive object={arc.line} />
       <primitive object={sparks} />
+      <primitive object={fx.object} />
+      <mesh ref={glow} visible={false}>
+        <sphereGeometry args={[1, 16, 12]} />
+        <meshBasicMaterial color="#ff6a5c" transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </mesh>
+      <mesh ref={boosterGlow} visible={false}>
+        <sphereGeometry args={[1, 12, 10]} />
+        <meshBasicMaterial color="#ff9a4a" transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </mesh>
       <mesh position={geo.booster.position} quaternion={geo.booster.quaternion}>
         <ringGeometry args={[0.016, 0.024, 32]} />
         <meshBasicMaterial color="#ffb547" transparent opacity={0.9} side={THREE.DoubleSide} depthWrite={false} />
@@ -1049,6 +1397,8 @@ function Rig({
   const sunStamp = useRef(0);
   const closeIn = useRef(false);
   const intro = useRef({ active: !introPlayed, t: 0, skip: false, yaw0: 0.4, startMs: 0 });
+  /** Cinematic fly-to: rise, swing over and dive in (altitude eased in log space); any touch cancels it. */
+  const fly = useRef<null | { t0: number; dur: number; yaw0: number; dyaw: number; pitch0: number; pitch1: number; h0: number; h1: number; bump: number }>(null);
   useFrame((_, delta) => {
     const state = spin.current;
     const cam = camera as THREE.PerspectiveCamera;
@@ -1076,6 +1426,25 @@ function Rig({
       state.lastTouch = now;
       state.vYaw = 0;
       state.vPitch = 0;
+      const target = viewAngles(focus.lat, focus.lon);
+      if (reduce) {
+        // Reduced motion: jump straight to the site, no swoop.
+        state.yaw = target.yaw;
+        state.pitch = target.pitch;
+        fly.current = null;
+      } else if (!(follow && replayClock.active)) {
+        const sp0 = Math.sin(state.pitch);
+        const sp1 = Math.sin(target.pitch);
+        const dot = sp0 * sp1 * Math.cos(state.yaw - target.yaw) + Math.cos(state.pitch) * Math.cos(target.pitch);
+        const ang = Math.acos(Math.max(-1, Math.min(1, dot)));
+        const h0 = Math.max(MIN_DIST - 1, state.dist - 1);
+        const h1 = Math.max(MIN_DIST - 1, Math.min(h0, base * 0.62 - 1));
+        const peak = Math.min(base * 1.1 - 1, Math.max(h0, h1) * (1 + (2.4 * ang) / Math.PI) + (0.35 * ang) / Math.PI);
+        const dyaw = ((((target.yaw - state.yaw + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
+        const dur = (1.3 + (1.4 * ang) / Math.PI) * 1000;
+        fly.current = { t0: now, dur, yaw0: state.yaw, dyaw, pitch0: state.pitch, pitch1: target.pitch, h0, h1, bump: Math.max(0, Math.log(Math.max(peak, 1e-6) / Math.max(h0, h1))) };
+        state.holdUntil = now + dur + 2500;
+      }
     }
     if (!focus) lastKey.current = "";
     const step = 1 - Math.pow(0.04, delta);
@@ -1106,6 +1475,16 @@ function Rig({
     } else if (state.dragging) {
       state.hold = false;
       state.lastTouch = now;
+      fly.current = null;
+    } else if (fly.current) {
+      const f = fly.current;
+      const k = Math.min(1, (now - f.t0) / f.dur);
+      const s = k * k * k * (k * (k * 6 - 15) + 10);
+      state.yaw = f.yaw0 + f.dyaw * s;
+      state.pitch = f.pitch0 + (f.pitch1 - f.pitch0) * s;
+      state.dist = 1 + Math.exp(Math.log(f.h0) + (Math.log(f.h1) - Math.log(f.h0)) * s + f.bump * Math.sin(Math.PI * k));
+      state.lastTouch = now;
+      if (k >= 1) fly.current = null;
     } else if (!reduce && !chase && Math.abs(state.vYaw) + Math.abs(state.vPitch) > 0.04 * Math.max(0.002, state.dist - 1)) {
       // Fling: after a swipe the globe keeps turning and eases to a stop.
       const dt = Math.min(delta, 0.05);
@@ -1586,6 +1965,115 @@ function ObserverMarker({ spin }: { spin: MutableRefObject<Spin> }) {
   );
 }
 
+/**
+ * Starbase pads in 3D below ~40 km: simplified tower (146 m, chopsticks), launch mount and, per the readiness data,
+ * the booster and ship on the mount. Positions are Launch Library 2's Orbital Launch Mount A/B; shapes are stylised
+ * and enlarged so they read from 16 km up. Skipped on low-memory devices.
+ */
+const STARBASE_PADS = [
+  { id: "pad1", lat: 25.9961646, lon: -97.1544529 },
+  { id: "pad2", lat: 25.996603, lon: -97.158251 },
+] as const;
+const PAD_EXAGGERATION = 6;
+const PAD_SHOW_ALT = 40 / 6371;
+
+function padVehicles() {
+  const plan = currentReadiness;
+  if (!/starbase/i.test(plan.site)) return { pad: null as string | null, booster: false, ship: false };
+  const text = plan.note + " " + plan.milestones.map((item) => item.label + " " + item.detail).join(" ");
+  const pad = /Pad 2/.test(text) ? "pad2" : /Pad 1/.test(text) ? "pad1" : null;
+  const done = plan.milestones.filter((item) => item.status === "done").map((item) => item.label);
+  return {
+    pad,
+    booster: done.some((label) => /booster/i.test(label) && /(rollout|pad|mount)/i.test(label)),
+    ship: done.some((label) => /stack/i.test(label)),
+  };
+}
+
+function PadModels() {
+  const camera = useThree((state) => state.camera);
+  const group = useRef<THREE.Group>(null);
+  const light = useRef<THREE.DirectionalLight>(null);
+  const enabled = useMemo(() => !isLite(), []);
+  const models = useMemo(() => {
+    if (!enabled) return null;
+    const steel = new THREE.MeshLambertMaterial({ color: "#c9d0d8", emissive: "#0b0f14" });
+    const tower = new THREE.MeshLambertMaterial({ color: "#5d656f", emissive: "#07090c" });
+    const dark = new THREE.MeshLambertMaterial({ color: "#2a3038", emissive: "#050608" });
+    const geo = {
+      tower: new THREE.BoxGeometry(10, 146, 10),
+      arm: new THREE.BoxGeometry(32, 3, 2.4),
+      leg: new THREE.BoxGeometry(2, 14, 2),
+      table: new THREE.CylinderGeometry(11, 11, 6, 20),
+      booster: new THREE.CylinderGeometry(4.5, 4.5, 72, 20),
+      ship: new THREE.CylinderGeometry(4.5, 4.5, 40, 20),
+      nose: new THREE.ConeGeometry(4.5, 12, 20),
+    };
+    const vehicles = padVehicles();
+    const pads = STARBASE_PADS.map((pad) => {
+      const p = latLonToVec(pad.lat, pad.lon, 1.000042);
+      const up = new THREE.Vector3(p.x, p.y, p.z).normalize();
+      const east = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), up).normalize();
+      const third = new THREE.Vector3().crossVectors(east, up).normalize();
+      const root = new THREE.Group();
+      root.position.set(p.x, p.y, p.z);
+      root.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(east, up, third));
+      root.scale.setScalar(PAD_EXAGGERATION / 6371000);
+      const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
+        const mesh = new THREE.Mesh(g, m);
+        mesh.position.set(x, y, z);
+        root.add(mesh);
+      };
+      add(geo.tower, tower, -24, 73, 0);
+      add(geo.arm, dark, -8, 108, 4.5);
+      add(geo.arm, dark, -8, 108, -4.5);
+      for (let k = 0; k < 6; k += 1) add(geo.leg, dark, Math.cos((k / 6) * Math.PI * 2) * 9, 7, Math.sin((k / 6) * Math.PI * 2) * 9);
+      add(geo.table, dark, 0, 17, 0);
+      const here = vehicles.pad === pad.id;
+      if (here && vehicles.booster) add(geo.booster, steel, 0, 56, 0);
+      if (here && vehicles.booster && vehicles.ship) {
+        add(geo.ship, steel, 0, 112, 0);
+        add(geo.nose, steel, 0, 138, 0);
+      }
+      return { root, up };
+    });
+    return { pads, materials: [steel, tower, dark], geometries: Object.values(geo) };
+  }, [enabled]);
+  useEffect(
+    () => () => {
+      models?.materials.forEach((m) => m.dispose());
+      models?.geometries.forEach((g) => g.dispose());
+    },
+    [models],
+  );
+  useFrame(() => {
+    const g = group.current;
+    if (!g || !models) return;
+    const alt = camera.position.length() - 1;
+    const mode = modeUniform.value;
+    let any = false;
+    if (alt < PAD_SHOW_ALT && mode.x + mode.z > 0.5) {
+      for (const pad of models.pads) {
+        pad.root.visible = horizonFade(pad.up, camera.position) > 0.01;
+        any = any || pad.root.visible;
+      }
+    }
+    g.visible = any;
+    if (light.current) light.current.position.copy(sunDir);
+    setCreditPart("pads", any ? "3D pads: simplified, enlarged ×" + PAD_EXAGGERATION + " (positions: Launch Library 2)" : "");
+  });
+  if (!models) return null;
+  return (
+    <group ref={group} visible={false}>
+      <ambientLight intensity={0.35} />
+      <directionalLight ref={light} intensity={2.2} />
+      {models.pads.map((pad, index) => (
+        <primitive key={index} object={pad.root} />
+      ))}
+    </group>
+  );
+}
+
 export function GlobeScene({
   launches,
   selectedId,
@@ -1646,6 +2134,7 @@ export function GlobeScene({
       ))}
       <Rig spin={spin} focus={focus} reduce={reduce} follow={Boolean(replayLaunch) && !reduce} />
       <SunBodies spin={spin} />
+      <PadModels />
       <GeoLabels spin={spin} launches={launches} />
       {replayLaunch && !reduce ? <MobileReplay launch={replayLaunch} /> : null}
     </>

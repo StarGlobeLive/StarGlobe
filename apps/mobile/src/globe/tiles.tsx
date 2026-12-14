@@ -1,6 +1,7 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import { LAUNCH_BASES } from "@starglobe/data";
 import { latLonToVec } from "./math";
 import { tileFragment, tileVertex } from "./shaders";
 
@@ -48,13 +49,35 @@ const closeupUrl = (id: string) => {
 const CLOSE_ON = 0.0095;
 const CLOSE_FULL = 0.0047;
 
+/**
+ * Elevation near launch sites: Mapzen Terrain Tiles (Terrarium PNG) on the AWS Open Data registry. Only fetched for
+ * deep-zoom tiles within ~200 km of a known launch base; heights are exaggerated for visibility.
+ */
+export const TERRAIN_EXAGGERATION = 2.5;
+export const TERRAIN_CREDIT = "Terrain: Mapzen Terrain Tiles (AWS Open Data; SRTM, USGS 3DEP, GMTED2010, ETOPO1 and others), heights ×" + TERRAIN_EXAGGERATION;
+const terrainUrl = (z: number, x: number, y: number) => "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + z + "/" + x + "/" + y + ".png";
+const TERRAIN_MIN_Z = 9;
+
 let creditText = "";
+let tileCreditNow = "";
+const creditParts = new Map<string, string>();
 const creditListeners = new Set<() => void>();
-function setCredit(on: boolean, closeup = false) {
-  const next = on ? (closeup ? TILE_CREDIT + " · " + CLOSEUP_CREDIT : TILE_CREDIT) : "";
+function publishCredit() {
+  const next = [tileCreditNow, ...creditParts.values()].filter(Boolean).join(" · ");
   if (next === creditText) return;
   creditText = next;
   creditListeners.forEach((listener) => listener());
+}
+function setCredit(on: boolean, closeup = false, terrain = false) {
+  tileCreditNow = on ? [TILE_CREDIT, closeup ? CLOSEUP_CREDIT : "", terrain ? TERRAIN_CREDIT : ""].filter(Boolean).join(" · ") : "";
+  publishCredit();
+}
+/** Extra attribution lines (live clouds, pad models, ...) shown with the imagery credit; "" removes one. */
+export function setCreditPart(key: string, text: string) {
+  if ((creditParts.get(key) ?? "") === text) return;
+  if (text) creditParts.set(key, text);
+  else creditParts.delete(key);
+  publishCredit();
 }
 export function subscribeTileCredit(listener: () => void) {
   creditListeners.add(listener);
@@ -67,7 +90,28 @@ export function getTileCredit() {
   return creditText;
 }
 
-type Entry = { key: string; z: number; mesh: THREE.Mesh; texture: THREE.Texture | null; state: "idle" | "loading" | "ready" | "failed"; used: number; retryAt: number; token: number; started: number };
+type Entry = {
+  key: string;
+  z: number;
+  mesh: THREE.Mesh;
+  texture: THREE.Texture | null;
+  state: "idle" | "loading" | "ready" | "failed";
+  used: number;
+  retryAt: number;
+  token: number;
+  started: number;
+  /** Terrain: only for tiles near a launch base ("off" elsewhere). */
+  terrain: "off" | "idle" | "loading" | "ready" | "failed";
+  height: THREE.Texture | null;
+};
+
+/** Is a Web Mercator tile within ~2 degrees of a known launch base? */
+function nearLaunchBase(z: number, x: number, y: number) {
+  const n = 2 ** z;
+  const lat = mercLat(y + 0.5, n);
+  const lon = ((x + 0.5) / n) * 360 - 180;
+  return LAUNCH_BASES.some((base) => Math.abs(base.lat - lat) < 2 && Math.abs((((base.lon - lon + 540) % 360) - 180) * Math.cos((lat * Math.PI) / 180)) < 2);
+}
 
 function mercLat(yy: number, n: number) {
   return Math.atan(Math.sinh(Math.PI * (1 - (2 * yy) / n))) * DEG;
@@ -108,9 +152,9 @@ function closeupGeometry(c: (typeof CLOSEUPS)[number]) {
 
 type Closeup = { mesh: THREE.Mesh; fade: { value: number }; texture: THREE.Texture | null; state: "idle" | "loading" | "ready" | "failed"; retryAt: number };
 
-function tileGeometry(z: number, x: number, y: number) {
+function tileGeometry(z: number, x: number, y: number, dense = false) {
   const n = 2 ** z;
-  const seg = z < 7 ? 16 : 8;
+  const seg = dense ? 32 : z < 7 ? 16 : 8;
   const positions = new Float32Array((seg + 1) * (seg + 1) * 3);
   const uvs = new Float32Array((seg + 1) * (seg + 1) * 2);
   let p = 0;
@@ -144,7 +188,7 @@ function tileGeometry(z: number, x: number, y: number) {
 }
 
 /** Streams imagery tiles around the view centre; uniforms (sun, mode, city lights) are shared with the Earth material. */
-export function SatelliteTiles({ uniforms }: { uniforms: Record<string, THREE.IUniform> }) {
+export function SatelliteTiles({ uniforms, terrain = false }: { uniforms: Record<string, THREE.IUniform>; terrain?: boolean }) {
   const { camera, size } = useThree();
   const group = useMemo(() => new THREE.Group(), []);
   const cache = useRef(new Map<string, Entry>());
@@ -168,6 +212,7 @@ export function SatelliteTiles({ uniforms }: { uniforms: Record<string, THREE.IU
         entry.mesh.geometry.dispose();
         (entry.mesh.material as THREE.Material).dispose();
         entry.texture?.dispose();
+        entry.height?.dispose();
       });
       map.clear();
       closeups.current.forEach((item) => {
@@ -213,6 +258,37 @@ export function SatelliteTiles({ uniforms }: { uniforms: Record<string, THREE.IU
         loads.current -= 1;
         entry.state = "failed";
         entry.retryAt = Date.now() + 30000;
+      },
+    );
+  };
+
+  const loadHeight = (entry: Entry, z: number, x: number, y: number) => {
+    entry.terrain = "loading";
+    const token = entry.token;
+    new THREE.TextureLoader().load(
+      terrainUrl(z, x, y),
+      (texture) => {
+        if (!cache.current.has(entry.key) || token !== entry.token) {
+          texture.dispose();
+          return;
+        }
+        // Encoded heights must not be filtered or mipmapped (that would blend the byte channels).
+        texture.colorSpace = THREE.NoColorSpace;
+        texture.magFilter = THREE.NearestFilter;
+        texture.minFilter = THREE.NearestFilter;
+        texture.generateMipmaps = false;
+        texture.needsUpdate = true;
+        entry.height = texture;
+        const u = (entry.mesh.material as THREE.ShaderMaterial).uniforms;
+        u.uHeight!.value = texture;
+        u.uHeightAmt!.value = TERRAIN_EXAGGERATION;
+        // Fine tiles with relief write depth so nearer hills hide what lies behind them.
+        (entry.mesh.material as THREE.ShaderMaterial).depthWrite = true;
+        entry.terrain = "ready";
+      },
+      undefined,
+      () => {
+        entry.terrain = "failed";
       },
     );
   };
@@ -277,6 +353,8 @@ export function SatelliteTiles({ uniforms }: { uniforms: Record<string, THREE.IU
     shared.uRadius.value = ((2 * Math.PI * coslat) / 2 ** zc) * 1.0;
     const keep = new Set<string>();
     let shown = 0;
+    let reliefShown = false;
+    let heightLoads = 0;
     for (const want of wanted) keep.add(want.key);
     map.forEach((entry) => {
       if (!keep.has(entry.key)) entry.mesh.visible = false;
@@ -285,18 +363,30 @@ export function SatelliteTiles({ uniforms }: { uniforms: Record<string, THREE.IU
     for (const want of wanted) {
       let entry = map.get(want.key);
       if (!entry) {
+        const relief = terrain && want.fine && want.z >= TERRAIN_MIN_Z && nearLaunchBase(want.z, want.x, want.y);
+        const n = 2 ** want.z;
+        const texelM = ((2 * Math.PI * 6371000 * Math.cos((mercLat(want.y + 0.5, n) * Math.PI) / 180)) / n) / 256;
         const material = new THREE.ShaderMaterial({
-          uniforms: { uMap: { value: blank }, uLights: uniforms.uLights!, uSun: uniforms.uSun!, uMode: uniforms.uMode!, ...shared },
+          uniforms: {
+            uMap: { value: blank },
+            uLights: uniforms.uLights!,
+            uSun: uniforms.uSun!,
+            uMode: uniforms.uMode!,
+            uHeight: { value: blank },
+            uHeightAmt: { value: 0 },
+            uTexelM: { value: texelM },
+            ...shared,
+          },
           vertexShader: tileVertex,
           fragmentShader: tileFragment,
           transparent: true,
           depthWrite: false,
           toneMapped: false,
         });
-        const mesh = new THREE.Mesh(tileGeometry(want.z, want.x, want.y), material);
+        const mesh = new THREE.Mesh(tileGeometry(want.z, want.x, want.y, relief), material);
         mesh.visible = false;
         group.add(mesh);
-        entry = { key: want.key, z: want.z, mesh, texture: null, state: "idle", used: now, retryAt: 0, token: 0, started: 0 };
+        entry = { key: want.key, z: want.z, mesh, texture: null, state: "idle", used: now, retryAt: 0, token: 0, started: 0, terrain: relief ? "idle" : "off", height: null };
         map.set(want.key, entry);
       }
       entry.used = now;
@@ -304,6 +394,11 @@ export function SatelliteTiles({ uniforms }: { uniforms: Record<string, THREE.IU
       entry.mesh.renderOrder = want.fine ? -3 : -4;
       entry.mesh.visible = entry.state === "ready";
       if (entry.state === "ready") shown += 1;
+      if (entry.state === "ready" && entry.terrain === "ready") reliefShown = true;
+      if (entry.state === "ready" && entry.terrain === "idle" && heightLoads < 2) {
+        heightLoads += 1;
+        loadHeight(entry, want.z, want.x, want.y);
+      }
       if (entry.state === "idle" || (entry.state === "failed" && now > entry.retryAt)) queue.push(want);
     }
     queue.sort((a, b) => Number(a.fine) - Number(b.fine) || a.d - b.d);
@@ -318,6 +413,7 @@ export function SatelliteTiles({ uniforms }: { uniforms: Record<string, THREE.IU
         entry.mesh.geometry.dispose();
         (entry.mesh.material as THREE.Material).dispose();
         entry.texture?.dispose();
+        entry.height?.dispose();
         map.delete(entry.key);
       }
     }
@@ -341,6 +437,9 @@ export function SatelliteTiles({ uniforms }: { uniforms: Record<string, THREE.IU
             uFade: fadeU,
             uCenter: { value: new THREE.Vector3(centre.x, centre.y, centre.z) },
             uRadius: { value: half * 1.05 },
+            uHeight: { value: blank },
+            uHeightAmt: { value: 0 },
+            uTexelM: { value: 1 },
           },
           vertexShader: tileVertex,
           fragmentShader: tileFragment,
@@ -394,7 +493,7 @@ export function SatelliteTiles({ uniforms }: { uniforms: Record<string, THREE.IU
         closeups.current.delete(c.id);
       }
     }
-    setCredit(shown > 0 && fade > 0.05, closeShown);
+    setCredit(shown > 0 && fade > 0.05, closeShown, reliefShown);
   });
 
   return <primitive object={group} />;
