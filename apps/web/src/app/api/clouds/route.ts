@@ -6,7 +6,6 @@ import jpeg from "jpeg-js";
  * where water clouds are near-white, snow/ice is strongly cyan and deserts are warm, so simple colour tests separate them.
  * Gaps (polar night, swath gaps) are filled from the bundled Blue Marble cloud map. Cached for a day on the CDN.
  */
-export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const W = 4096;
