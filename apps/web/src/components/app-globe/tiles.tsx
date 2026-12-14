@@ -28,11 +28,32 @@ const DEG = 180 / Math.PI;
 export const viewCenter = new THREE.Vector3(0, 0, 1);
 export const viewState = { alt: 10 };
 
-let creditOn = false;
+/**
+ * Hand-curated close-ups: USDA NAIP aerial imagery (~0.6 m) exported from the USGS National Map, public domain.
+ * Bounds are EPSG:4326 (the export is a plain lat/lon grid). Files live on the website so the app can fetch them.
+ */
+export const CLOSEUP_CREDIT = "Close-up: USDA NAIP aerial imagery via USGS The National Map (public domain)";
+const CLOSEUPS = [
+  { id: "starbase", west: -97.16799, south: 25.98602, east: -97.14401, north: 26.00758 },
+  { id: "lc39a", west: -80.61536, south: 28.59842, east: -80.59284, north: 28.61818 },
+  { id: "slc40", west: -80.58743, south: 28.55302, east: -80.56697, north: 28.57098 },
+];
+/** Same-origin on the website; absolute for the app. */
+const SITE = typeof window !== "undefined" && typeof window.location?.origin === "string" && window.location.origin.startsWith("http") ? "" : "https://star-globe.vercel.app";
+const closeupUrl = (id: string) => {
+  const mem = (globalThis as { __starglobeMemGB?: number }).__starglobeMemGB;
+  return SITE + "/closeups/" + id + (mem !== undefined && mem < 3.2 ? "-2k" : "") + ".jpg";
+};
+/** Close-ups appear below ~60 km and are fully shown below ~30 km. */
+const CLOSE_ON = 0.0095;
+const CLOSE_FULL = 0.0047;
+
+let creditText = "";
 const creditListeners = new Set<() => void>();
-function setCredit(on: boolean) {
-  if (on === creditOn) return;
-  creditOn = on;
+function setCredit(on: boolean, closeup = false) {
+  const next = on ? (closeup ? TILE_CREDIT + " · " + CLOSEUP_CREDIT : TILE_CREDIT) : "";
+  if (next === creditText) return;
+  creditText = next;
   creditListeners.forEach((listener) => listener());
 }
 export function subscribeTileCredit(listener: () => void) {
@@ -41,8 +62,9 @@ export function subscribeTileCredit(listener: () => void) {
     creditListeners.delete(listener);
   };
 }
+/** Attribution text for the imagery on screen ("" when none). */
 export function getTileCredit() {
-  return creditOn;
+  return creditText;
 }
 
 type Entry = { key: string; z: number; mesh: THREE.Mesh; texture: THREE.Texture | null; state: "idle" | "loading" | "ready" | "failed"; used: number; retryAt: number; token: number; started: number };
@@ -50,6 +72,41 @@ type Entry = { key: string; z: number; mesh: THREE.Mesh; texture: THREE.Texture 
 function mercLat(yy: number, n: number) {
   return Math.atan(Math.sinh(Math.PI * (1 - (2 * yy) / n))) * DEG;
 }
+
+function closeupGeometry(c: (typeof CLOSEUPS)[number]) {
+  const seg = 12;
+  const positions = new Float32Array((seg + 1) * (seg + 1) * 3);
+  const uvs = new Float32Array((seg + 1) * (seg + 1) * 2);
+  let p = 0;
+  let q = 0;
+  for (let j = 0; j <= seg; j += 1) {
+    const lat = c.north + ((c.south - c.north) * j) / seg;
+    for (let i = 0; i <= seg; i += 1) {
+      const v = latLonToVec(lat, c.west + ((c.east - c.west) * i) / seg, RADIUS + 0.00001);
+      positions[p++] = v.x;
+      positions[p++] = v.y;
+      positions[p++] = v.z;
+      uvs[q++] = i / seg;
+      uvs[q++] = 1 - j / seg;
+    }
+  }
+  const index: number[] = [];
+  for (let j = 0; j < seg; j += 1) {
+    for (let i = 0; i < seg; i += 1) {
+      const a = j * (seg + 1) + i;
+      const b = a + seg + 1;
+      index.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geometry.setIndex(index);
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+type Closeup = { mesh: THREE.Mesh; fade: { value: number }; texture: THREE.Texture | null; state: "idle" | "loading" | "ready" | "failed"; retryAt: number };
 
 function tileGeometry(z: number, x: number, y: number) {
   const n = 2 ** z;
@@ -92,6 +149,7 @@ export function SatelliteTiles({ uniforms }: { uniforms: Record<string, THREE.IU
   const group = useMemo(() => new THREE.Group(), []);
   const cache = useRef(new Map<string, Entry>());
   const loads = useRef(0);
+  const closeups = useRef(new Map<string, Closeup>());
   const timer = useRef(1);
   const shared = useMemo(
     () => ({ uFade: { value: 0 }, uCenter: { value: new THREE.Vector3(0, 0, 1) }, uRadius: { value: 0.05 } }),
@@ -112,6 +170,12 @@ export function SatelliteTiles({ uniforms }: { uniforms: Record<string, THREE.IU
         entry.texture?.dispose();
       });
       map.clear();
+      closeups.current.forEach((item) => {
+        item.mesh.geometry.dispose();
+        (item.mesh.material as THREE.Material).dispose();
+        item.texture?.dispose();
+      });
+      closeups.current.clear();
       setCredit(false);
     };
   }, []);
@@ -257,7 +321,80 @@ export function SatelliteTiles({ uniforms }: { uniforms: Record<string, THREE.IU
         map.delete(entry.key);
       }
     }
-    setCredit(shown > 0 && fade > 0.05);
+    // Close-up patches near the view centre: load when low and near, free the texture again when far away.
+    let closeShown = false;
+    const ct = Math.min(1, Math.max(0, (CLOSE_ON - alt) / (CLOSE_ON - CLOSE_FULL)));
+    for (const c of CLOSEUPS) {
+      const centre = latLonToVec((c.north + c.south) / 2, (c.east + c.west) / 2, 1);
+      const away = Math.hypot(centre.x - dir.x, centre.y - dir.y, centre.z - dir.z);
+      let item = closeups.current.get(c.id);
+      const near = alt < CLOSE_ON * 1.6 && away < 0.012;
+      if (!item && near) {
+        const fadeU = { value: 0 };
+        const half = (((c.north - c.south) / 2) * Math.PI) / 180;
+        const material = new THREE.ShaderMaterial({
+          uniforms: {
+            uMap: { value: blank },
+            uLights: uniforms.uLights!,
+            uSun: uniforms.uSun!,
+            uMode: uniforms.uMode!,
+            uFade: fadeU,
+            uCenter: { value: new THREE.Vector3(centre.x, centre.y, centre.z) },
+            uRadius: { value: half * 1.05 },
+          },
+          vertexShader: tileVertex,
+          fragmentShader: tileFragment,
+          transparent: true,
+          depthWrite: false,
+          toneMapped: false,
+        });
+        const mesh = new THREE.Mesh(closeupGeometry(c), material);
+        mesh.renderOrder = -2;
+        mesh.visible = false;
+        group.add(mesh);
+        item = { mesh, fade: fadeU, texture: null, state: "idle", retryAt: 0 };
+        closeups.current.set(c.id, item);
+      }
+      if (!item) continue;
+      if (near && (item.state === "idle" || (item.state === "failed" && now > item.retryAt))) {
+        const target = item;
+        target.state = "loading";
+        new THREE.TextureLoader().load(
+          closeupUrl(c.id),
+          (texture) => {
+            if (!closeups.current.has(c.id)) {
+              texture.dispose();
+              return;
+            }
+            texture.colorSpace = THREE.SRGBColorSpace;
+            texture.anisotropy = 8;
+            texture.needsUpdate = true;
+            target.texture = texture;
+            (target.mesh.material as THREE.ShaderMaterial).uniforms.uMap!.value = texture;
+            target.state = "ready";
+          },
+          undefined,
+          () => {
+            target.state = "failed";
+            target.retryAt = Date.now() + 60000;
+          },
+        );
+      }
+      {
+        item.fade.value = item.state === "ready" ? fade * ct * ct * (3 - 2 * ct) : 0;
+        item.mesh.visible = item.fade.value > 0.002;
+        if (item.mesh.visible) closeShown = true;
+      }
+      // Far away (or high up): drop the big texture so only the patch nearest the view stays in GPU memory.
+      if (!near && (alt > CLOSE_ON * 3 || away > 0.05) && item.state !== "loading") {
+        group.remove(item.mesh);
+        item.mesh.geometry.dispose();
+        (item.mesh.material as THREE.Material).dispose();
+        item.texture?.dispose();
+        closeups.current.delete(c.id);
+      }
+    }
+    setCredit(shown > 0 && fade > 0.05, closeShown);
   });
 
   return <primitive object={group} />;

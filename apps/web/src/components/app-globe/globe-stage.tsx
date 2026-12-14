@@ -5,7 +5,7 @@ import type { LaunchSummary } from "@starglobe/data";
 import React, { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type WheelEvent } from "react";
 import { getGlobePrefs, hitBase, hitOrbit, setGlobeMode, setOrbitPick, setGridLayer, subscribeGlobePrefs, type GlobeMode, type OrbitPick } from "./globe-prefs";
 import { BASE_PITCH, GlobeScene, MIN_DIST, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
-import { TILE_CREDIT, getTileCredit, subscribeTileCredit } from "./tiles";
+import { getTileCredit, subscribeTileCredit } from "./tiles";
 
 /** The app's globe (same scene as the iPhone app) with web gestures: drag, pinch and wheel zoom. */
 export default function GlobeStage({
@@ -36,7 +36,7 @@ export default function GlobeStage({
   onOrbitTap?: (id: OrbitPick) => void;
 }) {
   const prefs = useSyncExternalStore(subscribeGlobePrefs, getGlobePrefs, getGlobePrefs);
-  const tileCredit = useSyncExternalStore(subscribeTileCredit, getTileCredit, () => false);
+  const tileCredit = useSyncExternalStore(subscribeTileCredit, getTileCredit, () => "");
   // Battery: stop rendering while the tab is hidden.
   const [awake, setAwake] = useState(true);
   useEffect(() => {
@@ -147,7 +147,7 @@ export default function GlobeStage({
         <GlobeScene launches={launches} selectedId={selectedId} focusId={focusId} spin={spin} reduce={reduce} replayLaunch={replayLaunch} sites={sites} baseId={prefs.mode === "bases" ? prefs.base : null} />
       </Canvas>
       {tileCredit ? (
-        <div className="pointer-events-none absolute right-3 top-[78px] max-w-[240px] rounded-md bg-ink/60 px-2 py-1 text-right text-[10px] leading-tight text-mist/90 md:right-5">{TILE_CREDIT}</div>
+        <div className="pointer-events-none absolute right-3 top-[78px] max-w-[240px] rounded-md bg-ink/60 px-2 py-1 text-right text-[10px] leading-tight text-mist/90 md:right-5">{tileCredit}</div>
       ) : null}
       <div className="absolute left-3 top-[76px] flex flex-col gap-2 md:left-5" onPointerDown={(event) => event.stopPropagation()}>
         <button type="button" aria-label="Zoom in" onClick={() => zoomBy(0.6)} className="grid h-9 w-9 place-items-center rounded-full border border-cyan/70 bg-ink/70 text-xl leading-none text-cyan backdrop-blur hover:bg-ink">

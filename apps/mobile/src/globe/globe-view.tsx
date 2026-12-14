@@ -7,7 +7,7 @@ import { Glass, Icon, tap } from "../ui";
 import { getGlobePrefs, hitBase, hitOrbit, setGlobeMode, setOrbitPick, setGridLayer, subscribeGlobePrefs, type GlobeMode, type OrbitPick } from "./globe-prefs";
 import { FallbackGlobe } from "./fallback-globe";
 import { BASE_PITCH, GlobeScene, MIN_DIST, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
-import { TILE_CREDIT, getTileCredit, subscribeTileCredit } from "./tiles";
+import { getTileCredit, subscribeTileCredit } from "./tiles";
 
 // Device RAM for the texture tier (expo-device ships in Expo Go); ignored if the module is unavailable.
 try {
@@ -233,8 +233,8 @@ export function GlobeView({
           </Text>
         </Animated.View>
         {tileCredit ? (
-          <Text pointerEvents="none" numberOfLines={2} style={[styles.credit, { top: zoomTop + 2 }]}>
-            {TILE_CREDIT}
+          <Text pointerEvents="none" numberOfLines={4} style={[styles.credit, { top: zoomTop + 2 }]}>
+            {tileCredit}
           </Text>
         ) : null}
         <View style={[styles.zoom, { top: zoomTop }]} pointerEvents="box-none">
@@ -300,7 +300,7 @@ const styles = StyleSheet.create({
   modeTag: { position: "absolute", left: 62, height: 26, justifyContent: "center", paddingHorizontal: 9, borderRadius: 13, borderWidth: StyleSheet.hairlineWidth, backgroundColor: "rgba(3,6,12,0.82)" },
   modeTagText: { fontSize: 11, fontWeight: "800", letterSpacing: 1.6 },
   stage: { overflow: "hidden", backgroundColor: "#03060c" },
-  credit: { position: "absolute", right: 10, maxWidth: 210, paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, backgroundColor: "rgba(3,6,12,0.6)", color: "rgba(214,232,242,0.8)", fontSize: 9, lineHeight: 12, textAlign: "right" },
+  credit: { position: "absolute", right: 10, maxWidth: 230, paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, backgroundColor: "rgba(3,6,12,0.6)", color: "rgba(214,232,242,0.8)", fontSize: 9, lineHeight: 12, textAlign: "right" },
   zoom: { position: "absolute", left: 14, gap: 8 },
   zoomButton: {
     width: 36,
