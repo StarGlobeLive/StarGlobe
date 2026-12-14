@@ -1,13 +1,12 @@
-import { isUpcoming, missionShortName, type LaunchSummary } from "@starglobe/data";
+import { ALERT_OFFSETS, LAUNCH_DAY_TEXT, isUpcoming, missionShortName, preciseForAlerts, type AlertOffsetId, type LaunchSummary } from "@starglobe/data";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 
 const KEY = "starglobe.reminders.v1";
-const HOUR = 60 * 60 * 1000;
-const TEN = 10 * 60 * 1000;
-const MAX_SCHEDULED = 48;
+// iOS keeps at most 64 pending local notifications per app.
+const MAX_SCHEDULED = 56;
 
-export type Offset = "t1h" | "t10";
+export type Offset = AlertOffsetId;
 
 export type ReminderPrefs = {
   allStarship: boolean;
@@ -44,16 +43,28 @@ export function notificationsSupported() {
 }
 
 export function canRemind(launch: LaunchSummary, now = Date.now()) {
-  const precise = launch.netPrecision === "SEC" || launch.netPrecision === "MIN" || launch.netPrecision === "HR";
-  return precise && isUpcoming(launch, now) && Number.isFinite(Date.parse(launch.net));
+  return preciseForAlerts(launch) && isUpcoming(launch, now);
 }
 
 export function effectiveReminder(prefs: ReminderPrefs, launch: LaunchSummary): Record<Offset, boolean> {
   const choice = prefs.choices[launch.id] ?? {};
-  if (prefs.allStarship && launch.vehicle.family === "starship") {
-    return { t1h: choice.t1h ?? true, t10: choice.t10 ?? true };
-  }
-  return { t1h: choice.t1h ?? false, t10: choice.t10 ?? false };
+  const fallback = prefs.allStarship && launch.vehicle.family === "starship";
+  return { t24h: choice.t24h ?? fallback, t1h: choice.t1h ?? fallback, t10: choice.t10 ?? fallback, t0: choice.t0 ?? fallback };
+}
+
+/** "Notify me": every alert moment for one launch on or off. */
+export function withAll(prefs: ReminderPrefs, launchId: string, value: boolean): ReminderPrefs {
+  return { ...prefs, choices: { ...prefs.choices, [launchId]: { t24h: value, t1h: value, t10: value, t0: value } } };
+}
+
+export function isNotifying(prefs: ReminderPrefs, launch: LaunchSummary) {
+  const flags = effectiveReminder(prefs, launch);
+  return flags.t24h || flags.t1h || flags.t10 || flags.t0;
+}
+
+/** Launch ids with at least one alert on (drives the launch-day banner). */
+export function watchedIds(prefs: ReminderPrefs, launches: LaunchSummary[]) {
+  return new Set(launches.filter((launch) => isNotifying(prefs, launch)).map((launch) => launch.id));
 }
 
 export function withOffset(prefs: ReminderPrefs, launchId: string, offset: Offset, value: boolean): ReminderPrefs {
@@ -69,7 +80,7 @@ export function withOffset(prefs: ReminderPrefs, launchId: string, offset: Offse
 export function enabledCount(prefs: ReminderPrefs, launches: LaunchSummary[]) {
   return launches.reduce((sum, launch) => {
     const flags = effectiveReminder(prefs, launch);
-    return sum + (flags.t1h ? 1 : 0) + (flags.t10 ? 1 : 0);
+    return sum + ALERT_OFFSETS.filter((offset) => flags[offset.id]).length;
   }, 0);
 }
 
@@ -187,7 +198,7 @@ async function reconcileBody(prefs: ReminderPrefs, launches: LaunchSummary[]) {
           type: Notifications.SchedulableTriggerInputTypes.DATE,
           date: item.date,
           channelId: "launches",
-          delivery: item.offset === "t10" ? "alarmClock" : "bestEffort",
+          delivery: item.offset === "t10" || item.offset === "t0" ? "alarmClock" : "bestEffort",
         },
       });
     }
@@ -210,26 +221,10 @@ function collect(prefs: ReminderPrefs, launches: LaunchSummary[], now = Date.now
     const flags = effectiveReminder(prefs, launch);
     const net = Date.parse(launch.net);
     const name = missionShortName(launch.name);
-    const body = `${launch.vehicle.fullName} from ${launch.pad.name}. Unofficial StarGlobe reminder.`;
-    if (flags.t1h && net - HOUR > now + 15_000 && items.length < MAX_SCHEDULED) {
-      items.push({
-        id: `sg:${launch.id}:t1h`,
-        launchId: launch.id,
-        offset: "t1h",
-        date: new Date(net - HOUR),
-        title: `T-1 hour · ${name}`,
-        body,
-      });
-    }
-    if (flags.t10 && net - TEN > now + 15_000 && items.length < MAX_SCHEDULED) {
-      items.push({
-        id: `sg:${launch.id}:t10`,
-        launchId: launch.id,
-        offset: "t10",
-        date: new Date(net - TEN),
-        title: `T-10 minutes · ${name}`,
-        body,
-      });
+    const body = LAUNCH_DAY_TEXT.alertBody(launch.vehicle.fullName || launch.vehicle.name, launch.pad.name);
+    for (const offset of ALERT_OFFSETS) {
+      if (!flags[offset.id] || net - offset.ms <= now + 15_000 || items.length >= MAX_SCHEDULED) continue;
+      items.push({ id: `sg:${launch.id}:${offset.id}`, launchId: launch.id, offset: offset.id, date: new Date(net - offset.ms), title: `${offset.title} · ${name}`, body });
     }
   }
   return items;

@@ -1,4 +1,4 @@
-import { formatWhen, isUpcoming, missionShortName, vehicleHue, type LaunchSummary } from "@starglobe/data";
+import { ALERT_OFFSETS, LAUNCH_DAY_TEXT, alertsSuggested, formatWhen, isUpcoming, missionShortName, vehicleHue, type LaunchSummary } from "@starglobe/data";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import {
@@ -15,6 +15,7 @@ import {
   type ReminderPrefs,
 } from "./reminders";
 import { SkyAlertsControls } from "./sky-card";
+import { publishPrefs } from "./launch-day";
 
 export function AlertsPanel({ launches }: { launches: LaunchSummary[] }) {
   const [prefs, setPrefs] = useState<ReminderPrefs>(emptyPrefs);
@@ -63,13 +64,14 @@ export function AlertsPanel({ launches }: { launches: LaunchSummary[] }) {
       }
     }
     setPrefs(next);
+    publishPrefs(next);
     await savePrefs(next);
   }
 
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.list}>
       <Text style={styles.kicker}>LOCAL ONLY</Text>
-      <Text style={styles.lead}>T-1 hour and T-10 minutes, scheduled on this device. No account and no push server.</Text>
+      <Text style={styles.lead}>{LAUNCH_DAY_TEXT.offsetsLine}. Scheduled on this device: no account and no push server.</Text>
       <View style={styles.starship}>
         <View style={{ flex: 1 }}>
           <Text style={styles.starshipTitle}>All Starship launches</Text>
@@ -94,16 +96,18 @@ export function AlertsPanel({ launches }: { launches: LaunchSummary[] }) {
         return (
           <View key={launch.id} style={styles.card}>
             <Text style={[styles.title, red && styles.red]}>{missionShortName(launch.name)}</Text>
+            {alertsSuggested(launch) ? <Text style={styles.meta}>{LAUNCH_DAY_TEXT.suggestedHint}</Text> : null}
             <Text style={styles.meta}>
               {formatWhen(launch)} · {launch.pad.name}
             </Text>
             {precise ? (
               <View style={styles.pills}>
-                <Pill label="T-1h" on={flags.t1h} onPress={() => commit(withOffset(prefs, launch.id, "t1h", !flags.t1h))} />
-                <Pill label="T-10m" on={flags.t10} onPress={() => commit(withOffset(prefs, launch.id, "t10", !flags.t10))} />
+                {ALERT_OFFSETS.map((offset) => (
+                  <Pill key={offset.id} label={offset.label} on={flags[offset.id]} onPress={() => commit(withOffset(prefs, launch.id, offset.id, !flags[offset.id]))} />
+                ))}
               </View>
             ) : (
-              <Text style={styles.meta}>NET is too broad for a minute reminder.</Text>
+              <Text style={styles.meta}>{LAUNCH_DAY_TEXT.needPrecise}</Text>
             )}
           </View>
         );
@@ -155,7 +159,7 @@ const styles = StyleSheet.create({
   title: { color: "white", fontSize: 17 },
   red: { color: "#ffc78a" },
   meta: { color: "#93b0c4", marginTop: 4, lineHeight: 18 },
-  pills: { flexDirection: "row", gap: 8, marginTop: 10 },
+  pills: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 },
   pill: { borderRadius: 999, borderWidth: 1, borderColor: "#245", paddingHorizontal: 14, paddingVertical: 7 },
   pillOn: { backgroundColor: "#123", borderColor: "#7ef0ff" },
   pillText: { color: "#93b0c4" },

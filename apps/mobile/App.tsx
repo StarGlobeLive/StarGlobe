@@ -4,7 +4,7 @@ import { fallbackUpcoming } from "@starglobe/data/fallback";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { AppState, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { CountdownPill, GlassTabBar, GlidePanel, NextPanel, RoundButton, TAB_BAR_HEIGHT, useNow, type TabId } from "./src/hud";
 import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./src/hub-panels";
 import { PreviewSheet } from "./src/preview-sheet";
@@ -15,6 +15,7 @@ import { OrbitCard } from "./src/sky-card";
 import { Push } from "./src/ui";
 import { getInsets } from "./src/insets";
 import { AlertsPanel } from "./src/alerts-panel";
+import { LaunchDayBanner } from "./src/launch-day";
 import { LaunchDetailPanel, ProviderList } from "./src/launch-panels";
 import { FallbackGlobe } from "./src/globe/fallback-globe";
 import { loadPrefs, reconcileReminders } from "./src/reminders";
@@ -82,6 +83,18 @@ export default function App() {
     SplashScreen.hideAsync().catch(() => undefined);
   }, []);
 
+  // Refresh launch data when the app comes back to the foreground (at most every 5 min) so alerts follow NET changes.
+  const [refresh, setRefresh] = useState(0);
+  const lastRefresh = useRef(Date.now());
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active" && Date.now() - lastRefresh.current > 5 * 60_000) {
+        lastRefresh.current = Date.now();
+        setRefresh((value) => value + 1);
+      }
+    });
+    return () => sub.remove();
+  }, []);
   // Launch data is cached offline (AsyncStorage): the last good catalog shows at once and keeps the countdown
   // working without a network; a fresh fetch replaces it when it arrives.
   useEffect(() => {
@@ -108,7 +121,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refresh]);
 
   useEffect(() => {
     let cancelled = false;
@@ -260,6 +273,18 @@ export default function App() {
         STARGLOBE · Unofficial fan project, not affiliated with SpaceX
       </Text>
       {live ? null : <CountdownPill launch={nextLaunch} top={insets.top} onPress={() => { setPreview(null); setTab("next"); }} />}
+      {live ? null : (
+        <LaunchDayBanner
+          launches={safeLaunches}
+          top={insets.top + 54}
+          onOpen={(launch) => {
+            setPreview(null);
+            setOrbitPick(null);
+            setDetail(launch);
+            setTab("launches");
+          }}
+        />
+      )}
       <View style={[styles.bell, { top: insets.top + 6 }]} pointerEvents="box-none">
         <RoundButton icon={tab === "alerts" ? "notifications" : "notifications-outline"} label="Alerts" onPress={() => toggle("alerts")} />
       </View>
