@@ -1,6 +1,6 @@
 "use client";
 
-import { LAUNCH_BASES, basesByRegion, findBase, type CadenceTier } from "@starglobe/data";
+import { LAUNCH_BASES, basesByRegion, findBase, type CadenceTier, t } from "@starglobe/data";
 import { useMemo, useState } from "react";
 import { setSelectedBase } from "./globe-prefs";
 
@@ -15,10 +15,10 @@ function Legend({ className = "" }: { className?: string }) {
   return (
     <div className={`flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[#c9dbe6] ${className}`}>
       <span className="h-2.5 w-2.5 rounded-full" style={{ background: TIER.major.color, boxShadow: `0 0 8px ${TIER.major.color}` }} />
-      Major hubs
+      {t("Major hubs")}
       <span className="text-mist/60">·</span>
       <span className="h-2.5 w-2.5 rounded-full" style={{ background: TIER.medium.color, boxShadow: `0 0 8px ${TIER.medium.color}` }} />
-      Active &amp; emerging bases
+      {t("Active & emerging bases")}
     </div>
   );
 }
@@ -35,11 +35,11 @@ export function BaseCard({ baseId }: { baseId: string | null }) {
       <div className={`${shell} border-cyan/30`} data-ui="base-list">
         <div className="flex items-start gap-2">
           <div className="flex-1">
-            <div className="font-mono text-[10px] font-bold tracking-[0.2em] text-mist">ORBITAL LAUNCH BASES</div>
+            <div className="font-mono text-[10px] font-bold tracking-[0.2em] text-mist">{t("ORBITAL LAUNCH BASES")}</div>
             <div className="text-lg font-semibold text-white">{LAUNCH_BASES.length} sites worldwide</div>
             <Legend className="mt-1" />
           </div>
-          <button type="button" onClick={() => setBrowsing(false)} aria-label="Close the base list" className="grid h-12 w-12 place-items-center rounded-full bg-white/10 text-lg text-white hover:bg-white/20">
+          <button type="button" onClick={() => setBrowsing(false)} aria-label={t("Close the base list")} className="grid h-12 w-12 place-items-center rounded-full bg-white/10 text-lg text-white hover:bg-white/20">
             ✕
           </button>
         </div>
@@ -96,12 +96,12 @@ export function BaseCard({ baseId }: { baseId: string | null }) {
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="font-mono text-[10px] font-bold tracking-[0.2em]" style={{ color: tier.color }}>
-            {tier.label.toUpperCase()}
+            {t(tier.label).toUpperCase()}
           </div>
           <div className="text-lg font-semibold leading-snug text-white">{base.name}</div>
           <div className="text-sm text-mist">{base.country}</div>
         </div>
-        <button type="button" onClick={() => setSelectedBase(null)} aria-label="Close base info" className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white/10 text-lg text-white hover:bg-white/20">
+        <button type="button" onClick={() => setSelectedBase(null)} aria-label={t("Close base info")} className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white/10 text-lg text-white hover:bg-white/20">
           ✕
         </button>
       </div>
@@ -127,14 +127,14 @@ export function BaseCard({ baseId }: { baseId: string | null }) {
       {base.anecdote ? (
         <div className="mt-3 rounded-2xl border bg-white/[0.05] p-3" style={{ borderColor: `${tier.color}66` }}>
           <div className="font-mono text-[10px] font-bold tracking-[0.2em]" style={{ color: tier.color }}>
-            ✦ DID YOU KNOW
+            {t("✦ DID YOU KNOW")}
           </div>
           <p className="mt-1.5 text-sm leading-relaxed text-white/90">{base.anecdote}</p>
         </div>
       ) : null}
       </div>
       <button type="button" onClick={() => setBrowsing(true)} className="mt-3 w-full rounded-xl border border-cyan/50 py-2 text-sm font-medium text-cyan hover:bg-cyan/10">
-        Browse all bases
+        {t("Browse all bases")}
       </button>
     </div>
   );

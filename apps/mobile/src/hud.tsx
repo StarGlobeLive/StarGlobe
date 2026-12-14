@@ -1,4 +1,4 @@
-import { countdownParts, formatWhen, missionShortName, pad2, starglobeTake, tickerInfo, vehicleHue, type LaunchSummary } from "@starglobe/data";
+import { countdownParts, formatWhen, missionShortName, pad2, starglobeTake, tickerInfo, vehicleHue, type LaunchSummary, t } from "@starglobe/data";
 import { NotifyButton } from "./launch-day";
 import { SightingCard } from "./sighting-card";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -40,7 +40,7 @@ function SilverTitle({ sweepX }: { sweepX: Animated.AnimatedInterpolation<number
   const font = { fontFamily: TITLE_FONT, fontWeight: "bold" as const, fontSize: 16, letterSpacing: 5 };
   const text = (extra: object, fill: string) => (
     <SvgText x={TITLE_W / 2 + 2.5} y={22} textAnchor="middle" fill={fill} {...font} {...extra}>
-      NEXT LAUNCH
+      {t("NEXT LAUNCH")}
     </SvgText>
   );
   return (
@@ -97,7 +97,7 @@ export function CountdownPill({ launch, top, onPress }: { launch: LaunchSummary 
     <View style={[styles.pillWrap, { top: top + 4 }]} pointerEvents="box-none">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Open the next launch"
+        accessibilityLabel={t("Open the next launch")}
         onPress={() => {
           tap("light");
           onPress();
@@ -159,7 +159,7 @@ export function GlassTabBar({ active, bottom, onSelect }: { active: TabId | null
             <Pressable
               key={tab.id}
               accessibilityRole="tab"
-              accessibilityLabel={tab.label}
+              accessibilityLabel={t(tab.label)}
               accessibilityState={{ selected: on }}
               onPress={() => {
                 tap("select");
@@ -169,7 +169,7 @@ export function GlassTabBar({ active, bottom, onSelect }: { active: TabId | null
             >
               <Icon name={on ? tab.iconOn : tab.icon} size={23} color={color} />
               <Text numberOfLines={1} style={[styles.tabText, { color }, on && { fontWeight: "700" }]}>
-                {tab.label}
+                {t(tab.label)}
               </Text>
             </Pressable>
           );
@@ -265,7 +265,7 @@ export function GlidePanel({
           <View style={styles.grabber} />
           <View style={styles.headRow}>
             <Text style={T.largeTitle}>{titles[mounted]}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => { tap("light"); onClose(); }} hitSlop={8} style={styles.closeBtn}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t("Close")} onPress={() => { tap("light"); onClose(); }} hitSlop={8} style={styles.closeBtn}>
               <Icon name="close" size={20} color="#dbeaf3" />
             </Pressable>
           </View>
@@ -279,7 +279,7 @@ export function GlidePanel({
 export function NextPanel({ launch, onWatch, onShow, onSimulate }: { launch: LaunchSummary | null; onWatch: () => void; onShow: () => void; onSimulate?: () => void }) {
   const now = useNow();
   if (!launch) {
-    return <Text style={T.sub}>No upcoming launch is listed right now.</Text>;
+    return <Text style={T.sub}>{t("No upcoming launch is listed right now.")}</Text>;
   }
   const red = vehicleHue(launch.vehicle.family) === "red";
   return (
@@ -290,12 +290,12 @@ export function NextPanel({ launch, onWatch, onShow, onSimulate }: { launch: Lau
       <View style={styles.actions}>
         <Pressable onPress={() => { tap("medium"); onWatch(); }} style={[styles.action, styles.actionOn]}>
           <Icon name="navigate" size={16} color="#03060c" />
-          <Text style={styles.actionTextOn}>Preview flight path</Text>
+          <Text style={styles.actionTextOn}>{t("Preview flight path")}</Text>
         </Pressable>
         <Pressable onPress={() => { tap("light"); onShow(); }} style={styles.action}>
-          <Text style={styles.actionText}>Show on globe</Text>
+          <Text style={styles.actionText}>{t("Show on globe")}</Text>
         </Pressable>
-        <Pressable accessibilityLabel="Share launch" onPress={() => { tap("light"); void shareLaunch(launch); }} style={styles.action}>
+        <Pressable accessibilityLabel={t("Share launch")} onPress={() => { tap("light"); void shareLaunch(launch); }} style={styles.action}>
           <Icon name="share-outline" size={16} color={C.cyan} />
         </Pressable>
       </View>
@@ -307,19 +307,19 @@ export function NextPanel({ launch, onWatch, onShow, onSimulate }: { launch: Lau
           style={[styles.action, styles.simAction]}
         >
           <Icon name="rocket" size={16} color="#ffd9b0" />
-          <Text style={[styles.actionText, { color: "#ffd9b0" }]}>Simulate live launch</Text>
+          <Text style={[styles.actionText, { color: "#ffd9b0" }]}>{t("Simulate live launch")}</Text>
         </Pressable>
       ) : null}
       <Group style={{ marginTop: 14 }}>
-        <Row title="Pad" subtitle={`${launch.pad.name}${launch.pad.locationName ? ` · ${launch.pad.locationName}` : ""}`} chevron={false} />
-        <Row title="Rocket" subtitle={launch.vehicle.fullName || launch.vehicle.name} chevron={false} />
-        <Row title="Status" subtitle={launch.status.name} chevron={false} />
+        <Row title={t("Pad")} subtitle={`${launch.pad.name}${launch.pad.locationName ? ` · ${launch.pad.locationName}` : ""}`} chevron={false} />
+        <Row title={t("Rocket")} subtitle={launch.vehicle.fullName || launch.vehicle.name} chevron={false} />
+        <Row title={t("Status")} subtitle={launch.status.name} chevron={false} />
       </Group>
       <SightingCard launch={launch} onShow={() => onShow()} />
-      <Text style={styles.takeKicker}>STARGLOBE TAKE</Text>
+      <Text style={styles.takeKicker}>{t("STARGLOBE TAKE")}</Text>
       <Text style={T.body}>{starglobeTake(launch, null, now)}</Text>
-      <Text style={[T.caption, { marginTop: 14 }]}>The preview draws the planned path (approximate) from the pad, with landing zones. Unofficial fan project, not affiliated with SpaceX.</Text>
-      <Text style={[T.caption, { marginTop: 6 }]}>Deep-space backdrop: Astrophotography © Wim Bocanete.</Text>
+      <Text style={[T.caption, { marginTop: 14 }]}>{t("The preview draws the planned path (approximate) from the pad, with landing zones. Unofficial fan project, not affiliated with SpaceX.")}</Text>
+      <Text style={[T.caption, { marginTop: 6 }]}>{t("Deep-space backdrop: Astrophotography © Wim Bocanete.")}</Text>
     </ScrollView>
   );
 }

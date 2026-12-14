@@ -1,11 +1,13 @@
 "use client";
 
+import { t as tx } from "@starglobe/data";
 import { Canvas } from "@react-three/fiber";
 import type { LaunchSummary } from "@starglobe/data";
 import React, { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type WheelEvent } from "react";
 import { getGlobePrefs, hitBase, hitOrbit, setGlobeMode, setOrbitPick, setGridLayer, subscribeGlobePrefs, type GlobeMode, type OrbitPick } from "./globe-prefs";
 import { BASE_PITCH, GlobeScene, MIN_DIST, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
 import { getTileCredit, subscribeTileCredit } from "./tiles";
+import { useLang } from "./i18n";
 
 /** The app's globe (same scene as the iPhone app) with web gestures: drag, pinch and wheel zoom. */
 export default function GlobeStage({
@@ -35,6 +37,7 @@ export default function GlobeStage({
   /** A tap on the Starlink train or the ISS dot. */
   onOrbitTap?: (id: OrbitPick) => void;
 }) {
+  useLang();
   const prefs = useSyncExternalStore(subscribeGlobePrefs, getGlobePrefs, getGlobePrefs);
   const tileCredit = useSyncExternalStore(subscribeTileCredit, getTileCredit, () => "");
   // Battery: stop rendering while the tab is hidden.
@@ -150,15 +153,15 @@ export default function GlobeStage({
         <div className="pointer-events-none absolute right-3 top-[78px] max-w-[240px] rounded-md bg-ink/60 px-2 py-1 text-right text-[10px] leading-tight text-mist/90 md:right-5">{tileCredit}</div>
       ) : null}
       <div className="absolute left-3 top-[76px] flex flex-col gap-2 md:left-5" onPointerDown={(event) => event.stopPropagation()}>
-        <button type="button" aria-label="Zoom in" onClick={() => zoomBy(0.6)} className="grid h-9 w-9 place-items-center rounded-full border border-cyan/70 bg-ink/70 text-xl leading-none text-cyan backdrop-blur hover:bg-ink">
+        <button type="button" aria-label={tx("Zoom in")} onClick={() => zoomBy(0.6)} className="grid h-9 w-9 place-items-center rounded-full border border-cyan/70 bg-ink/70 text-xl leading-none text-cyan backdrop-blur hover:bg-ink">
           +
         </button>
-        <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1.65)} className="grid h-9 w-9 place-items-center rounded-full border border-cyan/70 bg-ink/70 text-xl leading-none text-cyan backdrop-blur hover:bg-ink">
+        <button type="button" aria-label={tx("Zoom out")} onClick={() => zoomBy(1.65)} className="grid h-9 w-9 place-items-center rounded-full border border-cyan/70 bg-ink/70 text-xl leading-none text-cyan backdrop-blur hover:bg-ink">
           −
         </button>
         <button
           type="button"
-          aria-label={clouds ? "Hide clouds" : "Show clouds"}
+          aria-label={clouds ? tx("Hide clouds") : tx("Show clouds")}
           aria-pressed={clouds}
           onClick={() => {
             setCloudLayer(!clouds);
@@ -172,9 +175,9 @@ export default function GlobeStage({
         </button>
         <button
           type="button"
-          aria-label={prefs.grid ? "Hide latitude and longitude grid" : "Show latitude and longitude grid"}
+          aria-label={prefs.grid ? tx("Hide latitude and longitude grid") : tx("Show latitude and longitude grid")}
           aria-pressed={prefs.grid}
-          title="Latitude / longitude grid"
+          title={tx("Latitude / longitude grid")}
           onClick={() => setGridLayer(!prefs.grid)}
           className={`grid h-9 w-9 place-items-center rounded-full border bg-ink/70 backdrop-blur hover:bg-ink ${prefs.grid ? "border-cyan/70 text-cyan" : "border-cyan/30 text-cyan/50"}`}
         >
@@ -183,7 +186,7 @@ export default function GlobeStage({
             <path d="M3.5 12h17M5 7.5h14M5 16.5h14M12 3.5v17M12 3.5c-3.2 3-3.2 14 0 17M12 3.5c3.2 3 3.2 14 0 17" />
           </svg>
         </button>
-        <div className="flex w-9 flex-col items-center gap-0.5 rounded-full border border-cyan/40 bg-ink/70 py-0.5 backdrop-blur" role="radiogroup" aria-label="Globe mode">
+        <div className="flex w-9 flex-col items-center gap-0.5 rounded-full border border-cyan/40 bg-ink/70 py-0.5 backdrop-blur" role="radiogroup" aria-label={tx("Globe mode")}>
           {MODES.map((mode) => {
             const active = prefs.mode === mode.id;
             return (
@@ -192,14 +195,14 @@ export default function GlobeStage({
                 type="button"
                 role="radio"
                 aria-checked={active}
-                aria-label={`${mode.label} globe`}
-                title={mode.label}
+                aria-label={tx("{mode} globe", { mode: tx(mode.label) })}
+                title={tx(mode.label)}
                 onClick={() => setGlobeMode(mode.id)}
                 className={`group relative grid h-8 w-8 place-items-center rounded-full border-[1.5px] transition-colors ${active ? mode.active : "border-transparent text-mist/80 hover:text-white"}`}
               >
                 {mode.icon}
                 <span className="pointer-events-none absolute left-10 w-max whitespace-nowrap rounded-md bg-ink/85 px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.14em] text-white opacity-0 transition-opacity group-hover:opacity-100">
-                  {mode.label.toUpperCase()}
+                  {tx(mode.label).toUpperCase()}
                 </span>
               </button>
             );
@@ -208,8 +211,8 @@ export default function GlobeStage({
         {onSimulate ? (
           <button
             type="button"
-            aria-label="Simulate live launch"
-            title="Simulate live launch"
+            aria-label={tx("Simulate live launch")}
+            title={tx("Simulate live launch")}
             onClick={onSimulate}
             className="grid h-9 w-9 place-items-center rounded-full border border-warm/60 bg-ink/70 text-warm backdrop-blur hover:bg-ink"
           >

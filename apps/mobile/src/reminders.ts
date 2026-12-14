@@ -1,4 +1,4 @@
-import { ALERT_OFFSETS, LAUNCH_DAY_TEXT, isUpcoming, missionShortName, preciseForAlerts, type AlertOffsetId, type LaunchSummary } from "@starglobe/data";
+import { ALERT_OFFSETS, LAUNCH_DAY_TEXT, isUpcoming, missionShortName, preciseForAlerts, type AlertOffsetId, type LaunchSummary, t } from "@starglobe/data";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 
@@ -131,7 +131,7 @@ export async function ensurePermission() {
     }
     if (Platform.OS === "android") {
       await Notifications.setNotificationChannelAsync("launches", {
-        name: "Launch reminders",
+        name: t("Launch reminders"),
         importance: Notifications.AndroidImportance.HIGH,
         vibrationPattern: [0, 180, 80, 180],
         lightColor: "#7ef0ff",
@@ -160,10 +160,10 @@ async function reconcileBody(prefs: ReminderPrefs, launches: LaunchSummary[]) {
     return {
       scheduled: 0,
       message: wanted
-        ? "Choices are saved on this device. iPhone and Android schedule the local alerts. This preview has no notification center."
+        ? t("Choices are saved on this device. iPhone and Android schedule the local alerts. This preview has no notification center.")
         : prefs.allStarship
-          ? "Saved. A local alert is created when a Starship NET is down to the hour."
-          : "Local reminders stay on this phone. Nothing is sent to a server.",
+          ? t("Saved. A local alert is created when a Starship NET is down to the hour.")
+          : t("Local reminders stay on this phone. Nothing is sent to a server."),
     };
   }
   ensureHandler();
@@ -173,15 +173,15 @@ async function reconcileBody(prefs: ReminderPrefs, launches: LaunchSummary[]) {
     return {
       scheduled: 0,
       message: prefs.allStarship
-        ? "Saved. A local alert is created when a Starship NET is down to the hour."
-        : "No reminders scheduled. Turn one on and it stays on this device.",
+        ? t("Saved. A local alert is created when a Starship NET is down to the hour.")
+        : t("No reminders scheduled. Turn one on and it stays on this device."),
     };
   }
   const allowed = await ensurePermission();
   if (!allowed) {
     return {
       scheduled: 0,
-      message: "Notifications are off for StarGlobe. Enable them in system settings, then try the switch again.",
+      message: t("Notifications are off for StarGlobe. Enable them in system settings, then try the switch again."),
     };
   }
   try {
@@ -205,7 +205,7 @@ async function reconcileBody(prefs: ReminderPrefs, launches: LaunchSummary[]) {
     const noun = wanted.length === 1 ? "reminder" : "reminders";
     return { scheduled: wanted.length, message: `${wanted.length} local ${noun} on this device. No push server.` };
   } catch {
-    return { scheduled: 0, message: "Could not schedule local reminders on this device." };
+    return { scheduled: 0, message: t("Could not schedule local reminders on this device.") };
   }
 }
 

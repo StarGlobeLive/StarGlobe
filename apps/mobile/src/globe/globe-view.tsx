@@ -1,5 +1,5 @@
 import { Canvas } from "@react-three/fiber";
-import { type LaunchSummary } from "@starglobe/data";
+import { type LaunchSummary, t as tx } from "@starglobe/data";
 import { Component, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AccessibilityInfo, Animated, AppState, PanResponder, Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
 import { RoundButton } from "../hud";
@@ -8,6 +8,7 @@ import { getGlobePrefs, hitBase, hitOrbit, setGlobeMode, setOrbitPick, setGridLa
 import { FallbackGlobe } from "./fallback-globe";
 import { BASE_PITCH, GlobeScene, MIN_DIST, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
 import { getTileCredit, subscribeTileCredit } from "./tiles";
+import { useLang } from "../i18n";
 
 // Device RAM for the texture tier (expo-device ships in Expo Go); ignored if the module is unavailable.
 try {
@@ -64,6 +65,7 @@ export function GlobeView({
   /** A tap on the Starlink train or the ISS dot. */
   onOrbitTap?: (id: OrbitPick) => void;
 }) {
+  useLang();
   const prefs = useSyncExternalStore(subscribeGlobePrefs, getGlobePrefs, getGlobePrefs);
   const baseTapRef = useRef(onBaseTap);
   baseTapRef.current = onBaseTap;
@@ -229,7 +231,7 @@ export function GlobeView({
           style={[styles.modeTag, { top: zoomTop + MODE_TAG_TOP, opacity: modeLabel, borderColor: MODES.find((mode) => mode.id === prefs.mode)?.ring ?? "transparent" }]}
         >
           <Text numberOfLines={1} style={[styles.modeTagText, { color: MODES.find((mode) => mode.id === prefs.mode)?.ring }]}>
-            {MODES.find((mode) => mode.id === prefs.mode)?.label.toUpperCase()}
+            {tx(MODES.find((mode) => mode.id === prefs.mode)?.label ?? "").toUpperCase()}
           </Text>
         </Animated.View>
         {tileCredit ? (
@@ -238,11 +240,11 @@ export function GlobeView({
           </Text>
         ) : null}
         <View style={[styles.zoom, { top: zoomTop }]} pointerEvents="box-none">
-          <RoundButton icon="add" label="Zoom in" onPress={() => zoomBy(0.6)} />
-          <RoundButton icon="remove" label="Zoom out" onPress={() => zoomBy(1.65)} />
+          <RoundButton icon="add" label={tx("Zoom in")} onPress={() => zoomBy(0.6)} />
+          <RoundButton icon="remove" label={tx("Zoom out")} onPress={() => zoomBy(1.65)} />
           <RoundButton
             icon={clouds ? "cloud" : "cloud-outline"}
-            label={clouds ? "Hide clouds" : "Show clouds"}
+            label={clouds ? tx("Hide clouds") : tx("Show clouds")}
             color={clouds ? undefined : "rgba(143,227,255,0.55)"}
             onPress={() => {
               setCloudLayer(!clouds);
@@ -251,7 +253,7 @@ export function GlobeView({
           />
           <RoundButton
             icon={prefs.grid ? "grid" : "grid-outline"}
-            label={prefs.grid ? "Hide latitude and longitude grid" : "Show latitude and longitude grid"}
+            label={prefs.grid ? tx("Hide latitude and longitude grid") : tx("Show latitude and longitude grid")}
             color={prefs.grid ? undefined : "rgba(143,227,255,0.55)"}
             onPress={() => setGridLayer(!prefs.grid)}
           />
@@ -263,7 +265,7 @@ export function GlobeView({
                   <Pressable
                     key={mode.id}
                     accessibilityRole="button"
-                    accessibilityLabel={`${mode.label} globe`}
+                    accessibilityLabel={tx("{mode} globe", { mode: tx(mode.label) })}
                     accessibilityState={{ selected: active }}
                     hitSlop={3}
                     onPress={() => {
@@ -278,7 +280,7 @@ export function GlobeView({
               })}
             </Glass>
           </View>
-          {onSimulate ? <RoundButton icon="rocket-outline" label="Simulate live launch" color="#ffc78a" onPress={onSimulate} /> : null}
+          {onSimulate ? <RoundButton icon="rocket-outline" label={tx("Simulate live launch")} color="#ffc78a" onPress={onSimulate} /> : null}
         </View>
       </View>
     </GlobeBoundary>

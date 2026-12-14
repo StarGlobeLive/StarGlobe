@@ -2,35 +2,82 @@ import { destinationPoint } from "./math";
 import { approximateTrajectory } from "./trajectory";
 import { assessVisibility, type VisibilityLevel } from "./visibility";
 import type { LaunchSummary, TrackPoint } from "./types";
+import { localCompass, t } from "./i18n";
 
 /** All user-facing copy for the "Can I see it?" planner (one place, ready for translation). */
 export const SIGHTING_TEXT = {
-  title: "CAN I SEE IT?",
-  intro: "From your spot: how visible, where to look and when. Location stays on this device.",
-  useLocation: "Use my location",
-  locating: "Locating…",
-  pickCity: "Or pick a city",
-  myLocation: "My location",
-  denied: "Location permission was denied. Pick a city instead.",
-  unavailable: "Location is not available here. Pick a city instead.",
-  from: (place: string) => "From " + place,
-  look: (compass: string, elevation: number) => "Look " + compass + ", " + elevation + "° above the horizon",
-  lowLook: (compass: string) => "Look " + compass + ", just above the horizon",
-  when: (time: string) => "Best moment around " + time,
-  approxTime: "Times follow the NET; the real window may shift.",
-  distance: (km: number) => "Closest approach about " + km + " km away",
-  noView: "The rocket stays below your horizon on this track.",
-  jellyfish: {
-    high: "Twilight 'jellyfish' likely: you are in darkness while the plume is lit by the sun high above.",
-    some: "Some chance of a sunlit plume against a dark sky.",
-    none: "No twilight 'jellyfish' effect expected for this time and place.",
-    day: "Daytime here: only a bright dot or contrail, if anything.",
+  get title() {
+    return t("CAN I SEE IT?");
   },
-  levels: { likely: "Likely visible", possible: "Possibly visible", unlikely: "Unlikely to be visible" } as Record<VisibilityLevel, string>,
-  showOnGlobe: "Show track and me on the globe",
-  graphicLabel: "Sky map: the ring is the horizon, the centre is straight up",
-  compassNESW: ["N", "E", "S", "W"],
-  approxNote: "Approximate ground track, not an official trajectory.",
+  get intro() {
+    return t("From your spot: how visible, where to look and when. Location stays on this device.");
+  },
+  get useLocation() {
+    return t("Use my location");
+  },
+  get locating() {
+    return t("Locating…");
+  },
+  get pickCity() {
+    return t("Or pick a city");
+  },
+  get myLocation() {
+    return t("My location");
+  },
+  get denied() {
+    return t("Location permission was denied. Pick a city instead.");
+  },
+  get unavailable() {
+    return t("Location is not available here. Pick a city instead.");
+  },
+  from: (place: string) => t("From {place}", { place }),
+  look: (compass: string, elevation: number) => t("Look {compass}, {elevation}° above the horizon", { compass: localCompass(compass), elevation }),
+  lowLook: (compass: string) => t("Look {compass}, just above the horizon", { compass: localCompass(compass) }),
+  when: (time: string) => t("Best moment around {time}", { time }),
+  get approxTime() {
+    return t("Times follow the NET; the real window may shift.");
+  },
+  distance: (km: number) => t("Closest approach about {km} km away", { km }),
+  get noView() {
+    return t("The rocket stays below your horizon on this track.");
+  },
+  jellyfish: {
+    get high() {
+      return t("Twilight 'jellyfish' likely: you are in darkness while the plume is lit by the sun high above.");
+    },
+    get some() {
+      return t("Some chance of a sunlit plume against a dark sky.");
+    },
+    get none() {
+      return t("No twilight 'jellyfish' effect expected for this time and place.");
+    },
+    get day() {
+      return t("Daytime here: only a bright dot or contrail, if anything.");
+    },
+  },
+  levels: {
+    get likely() {
+      return t("Likely visible");
+    },
+    get possible() {
+      return t("Possibly visible");
+    },
+    get unlikely() {
+      return t("Unlikely to be visible");
+    },
+  } as Record<VisibilityLevel, string>,
+  get showOnGlobe() {
+    return t("Show track and me on the globe");
+  },
+  get graphicLabel() {
+    return t("Sky map: the ring is the horizon, the centre is straight up");
+  },
+  get compassNESW() {
+    return ["N", "E", "S", "W"].map(localCompass);
+  },
+  get approxNote() {
+    return t("Approximate ground track, not an official trajectory.");
+  },
 } as const;
 
 export const COMPASS_16 = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];

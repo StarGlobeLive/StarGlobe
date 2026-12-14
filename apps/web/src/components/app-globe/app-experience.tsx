@@ -1,10 +1,12 @@
 "use client";
 
-import { countdownParts, formatReplayClock, formatWhen, isUpcoming, pickLiveLaunch, missionShortName, pad2, replayCaption, replayProfileFor, tickerInfo, type LaunchSummary } from "@starglobe/data";
+import { countdownParts, formatReplayClock, formatWhen, isUpcoming, pickLiveLaunch, missionShortName, pad2, replayCaption, replayProfileFor, tickerInfo, type LaunchSummary, t, uiLocale } from "@starglobe/data";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ShareLaunchButton } from "./share-button";
+import { LanguagePicker } from "./language-picker";
+import { useLang } from "./i18n";
 import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./hub-panels";
 import { LaunchDetailView, LaunchesPanel } from "./launch-panels";
 import { LiveHud } from "./live-hud";
@@ -18,7 +20,7 @@ export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be56
 
 const GlobeStage = dynamic(() => import("./globe-stage"), {
   ssr: false,
-  loading: () => <div className="absolute inset-0 grid place-items-center font-mono text-xs tracking-[0.3em] text-cyan/60">LOADING GLOBE</div>,
+  loading: () => <div className="absolute inset-0 grid place-items-center font-mono text-xs tracking-[0.3em] text-cyan/60">{t("LOADING GLOBE")}</div>,
 });
 
 export type FlightCard = {
@@ -91,8 +93,8 @@ function CountdownPill({ launch, onOpen }: { launch: LaunchSummary | null; onOpe
   const glow = { textShadow: "0 0 14px rgba(255,40,70,0.9), 0 0 3px rgba(255,68,87,0.8)" };
   return (
     <div className="pointer-events-none absolute inset-x-0 top-2 z-30 flex justify-center px-16">
-      <button type="button" onClick={onOpen} aria-label="Open the next launch" data-ui="countdown-pill" className="pointer-events-auto flex max-w-full flex-col items-center">
-        <span className="hollywood-title text-[15px] sm:text-[17px]">NEXT LAUNCH</span>
+      <button type="button" onClick={onOpen} aria-label={t("Open the next launch")} data-ui="countdown-pill" className="pointer-events-auto flex max-w-full flex-col items-center">
+        <span className="hollywood-title text-[15px] sm:text-[17px]">{t("NEXT LAUNCH")}</span>
         {info.digits ? (
           <span suppressHydrationWarning className="relative mt-0.5 font-mono text-[26px] font-bold leading-none tabular-nums tracking-[0.04em] sm:text-[32px]">
             <span aria-hidden className="absolute inset-0 text-flare/10">
@@ -131,14 +133,14 @@ function PreviewHud({ launch, onClose }: { launch: LaunchSummary; onClose: () =>
       <div className="flex items-center gap-2">
         <span className={`font-mono text-[10px] tracking-[0.2em] ${red ? "text-warm" : "text-cyan"}`}>{caption.toUpperCase()}</span>
         <span className="truncate text-xs text-mist">{missionShortName(launch.name)}</span>
-        <button type="button" onClick={onClose} aria-label="Close flight path" className="-my-2 -mr-1 ml-auto grid h-11 w-11 place-items-center rounded-full bg-white/10 text-lg text-white hover:bg-white/20">
+        <button type="button" onClick={onClose} aria-label={t("Close flight path")} className="-my-2 -mr-1 ml-auto grid h-11 w-11 place-items-center rounded-full bg-white/10 text-lg text-white hover:bg-white/20">
           ✕
         </button>
       </div>
       <div className="mt-1 flex items-end gap-3">
         <span className={`font-mono text-2xl tabular-nums ${red ? "text-warm" : "text-cyan"}`}>{formatReplayClock(snap.tSec)}</span>
         <span className="pb-1 text-xs text-mist">
-          {snap.altKm.toFixed(0)} km · {Math.round(snap.speedKmh).toLocaleString("en-US")} km/h
+          {snap.altKm.toFixed(0)} km · {Math.round(snap.speedKmh).toLocaleString(uiLocale())} km/h
         </span>
       </div>
       <div className="h-1 overflow-hidden rounded-full bg-white/10">
@@ -184,14 +186,14 @@ export function AppQrBlock() {
   return (
     <div className="grid gap-3">
       <div className="flex items-center gap-2">
-        <span className="rounded-full border border-cyan/50 px-2 py-0.5 font-mono text-[10px] tracking-[0.2em] text-cyan">PREVIEW</span>
-        <span className="text-sm text-mist">iPhone and Android, via Expo Go</span>
+        <span className="rounded-full border border-cyan/50 px-2 py-0.5 font-mono text-[10px] tracking-[0.2em] text-cyan">{t("PREVIEW")}</span>
+        <span className="text-sm text-mist">{t("iPhone and Android, via Expo Go")}</span>
       </div>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/app/expo-go-qr.png" alt="QR code that opens the StarGlobe app preview in Expo Go" width={220} height={220} className="h-[220px] w-[220px] rounded-xl bg-white p-2" />
+      <img src="/app/expo-go-qr.png" alt={t("QR code that opens the StarGlobe app preview in Expo Go")} width={220} height={220} className="h-[220px] w-[220px] rounded-xl bg-white p-2" />
       <ol className="list-decimal space-y-1 pl-5 text-sm text-mist">
         <li>
-          Install <b className="text-white">Expo Go</b> 58.0.5 or newer from the{" "}
+          {t("Install")} <b className="text-white">Expo Go</b> 58.0.5 or newer from the{" "}
           <a className="text-cyan underline" href="https://apps.apple.com/app/expo-go/id982107779" rel="noreferrer" target="_blank">
             App Store
           </a>{" "}
@@ -201,8 +203,8 @@ export function AppQrBlock() {
           </a>
           .
         </li>
-        <li>Scan the QR with your camera (or inside Expo Go), or tap the link below on your phone.</li>
-        <li>Fully close Expo Go first if you opened an older version.</li>
+        <li>{t("Scan the QR with your camera (or inside Expo Go), or tap the link below on your phone.")}</li>
+        <li>{t("Fully close Expo Go first if you opened an older version.")}</li>
       </ol>
       <a href={EXPO_GO_URL} className="break-all rounded-xl border border-cyan/30 px-3 py-2 font-mono text-[11px] text-cyan hover:border-cyan">
         {EXPO_GO_URL}
@@ -336,9 +338,10 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
     }
   }, [tab, reduce]);
 
+  const lang = useLang();
   return (
     <main className="fixed inset-0 overflow-hidden bg-ink" data-ui="app-home">
-      <h1 className="sr-only">StarGlobe, live SpaceX launch globe</h1>
+      <h1 className="sr-only">{t("StarGlobe, live SpaceX launch globe")}</h1>
       <GlobeStage sites={siteLaunches} launches={globeLaunches} selectedId={activeId} focusId={selectedId} reduce={reduce} replayLaunch={live?.launch ?? preview}
         onTap={() => (orbitPick ? setOrbitPick(null) : live ? stopLive() : preview ? stopPath() : tab ? setTab(null) : globePrefs.mode === "bases" && globePrefs.base ? setSelectedBase(null) : undefined)}
         onOrbitTap={() => {
@@ -355,6 +358,7 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
           if (target) startLive(target, true);
         }}
       />
+      <Fragment key={lang}>
       <Link href="/" className="absolute left-3 top-3 z-30 font-mono text-[10px] tracking-[0.32em] text-cyan/80 md:left-5">
         STARGLOBE
       </Link>
@@ -373,7 +377,7 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
       {preview && !tab && !live ? <PreviewHud launch={preview} onClose={stopPath} /> : null}
 
       <section
-        aria-label={tab ? TITLES[tab] : "Panel"}
+        aria-label={tab ? t(TITLES[tab]) : t("Panel")}
         aria-hidden={!tab}
         className={`absolute z-20 flex flex-col overflow-hidden border border-cyan/20 bg-[rgba(5,12,22,0.86)] shadow-[0_0_40px_rgba(0,0,0,0.5)] backdrop-blur-xl transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none
           inset-x-2 bottom-[76px] max-h-[60dvh] rounded-3xl
@@ -381,8 +385,8 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
           ${tab ? "translate-y-0 opacity-100 md:translate-x-0" : "pointer-events-none translate-y-[110%] opacity-0 md:translate-x-[110%] md:translate-y-0"}`}
       >
         <div className="flex items-center justify-between border-b border-cyan/10 px-4 py-3">
-          <span className="text-2xl font-bold tracking-tight text-white">{shown ? TITLES[shown] : ""}</span>
-          <button type="button" onClick={() => setTab(null)} className="-my-1 grid h-11 w-11 place-items-center rounded-full bg-white/10 text-lg text-white hover:bg-white/20" aria-label="Close panel">
+          <span className="text-2xl font-bold tracking-tight text-white">{shown ? t(TITLES[shown]) : ""}</span>
+          <button type="button" onClick={() => setTab(null)} className="-my-1 grid h-11 w-11 place-items-center rounded-full bg-white/10 text-lg text-white hover:bg-white/20" aria-label={t("Close panel")}>
             ✕
           </button>
         </div>
@@ -401,10 +405,10 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
                 </Card>
                 <div className="flex gap-2">
                   <button type="button" onClick={() => startPath(nextLaunch)} className="flex-1 rounded-full bg-cyan px-3 py-2 text-sm font-medium text-ink">
-                    Preview flight path
+                    {t("Preview flight path")}
                   </button>
                   <button type="button" onClick={() => show(nextLaunch)} className="flex-1 rounded-full border border-cyan/60 px-3 py-2 text-sm text-cyan hover:bg-cyan/10">
-                    Show on globe
+                    {t("Show on globe")}
                   </button>
                   <ShareLaunchButton launch={nextLaunch} />
                 </div>
@@ -414,14 +418,14 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
                   onClick={() => startLive(nextLaunch, true)}
                   className="rounded-full border border-warm/55 bg-[rgba(255,120,60,0.12)] px-3 py-2 text-sm font-medium text-warm hover:bg-[rgba(255,120,60,0.2)]"
                 >
-                  🚀 Simulate live launch
+                  {t("🚀 Simulate live launch")}
                 </button>
                 <Link href={`/launches/${nextLaunch.slug}`} className="py-1 text-center text-sm text-cyan">
-                  Mission file →
+                  {t("Mission file →")}
                 </Link>
               </>
             ) : (
-              <p className="text-sm text-mist">No upcoming launch in the feed right now.</p>
+              <p className="text-sm text-mist">{t("No upcoming launch in the feed right now.")}</p>
             )
           ) : null}
           {shown === "launches" ? (
@@ -438,37 +442,40 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
             <>
               <AppQrBlock />
               <Link href="/app" className="py-2 text-center text-sm text-cyan">
-                Get the StarGlobe app →
+                {t("Get the StarGlobe app →")}
               </Link>
             </>
           ) : null}
           {shown === "more" ? (
+            <>
             <nav className="grid grid-cols-2 gap-2">
               {[
                 ["/launches", "Launches"],
-                ["/starship", "Starship hub"],
+                ["/starship", t("Starship hub")],
                 ["/engineering", "Engineering"],
                 ["/starship/registry", "Registry"],
                 ["/vehicles", "Vehicles"],
                 ["/news", "News"],
                 ["/media", "Media"],
                 ["/records", "Records"],
-                ["/app", "Get the app"],
+                ["/app", t("Get the app")],
                 ["/embed", "Embed"],
               ].map(([href, label]) => (
                 <Link key={href} href={href!} className="rounded-2xl border border-cyan/15 px-3 py-3 text-sm hover:border-cyan/50">
-                  {label}
+                  {t(label!)}
                 </Link>
               ))}
             </nav>
+            <LanguagePicker />
+            </>
           ) : null}
         </div>
       </section>
 
       <p className="pointer-events-none absolute inset-x-0 bottom-[66px] z-10 text-center font-mono text-[9px] tracking-[0.18em] text-mist/60">
-        STARGLOBE · Unofficial fan project, not affiliated with SpaceX · Astrophotography © Wim Bocanete
+        {t("STARGLOBE · Unofficial fan project, not affiliated with SpaceX · Astrophotography © Wim Bocanete")}
       </p>
-      <nav aria-label="Sections" className="absolute bottom-3 left-1/2 z-30 flex max-w-[calc(100vw-16px)] -translate-x-1/2 gap-0.5 overflow-x-auto rounded-full border border-cyan/20 bg-[rgba(5,12,22,0.62)] p-1 shadow-[0_0_24px_rgba(0,0,0,0.45)] backdrop-blur-xl [scrollbar-width:none]" role="tablist">
+      <nav aria-label={t("Sections")} className="absolute bottom-3 left-1/2 z-30 flex max-w-[calc(100vw-16px)] -translate-x-1/2 gap-0.5 overflow-x-auto rounded-full border border-cyan/20 bg-[rgba(5,12,22,0.62)] p-1 shadow-[0_0_24px_rgba(0,0,0,0.45)] backdrop-blur-xl [scrollbar-width:none]" role="tablist">
         {TABS.map((item) => {
           const on = tab === item.id;
           return (
@@ -480,11 +487,12 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
               onClick={() => toggle(item.id)}
               className={`shrink-0 rounded-full px-2.5 py-2 text-[13px] transition-colors sm:px-4 ${on ? "bg-cyan/15 text-white" : item.id === "starship" ? "text-warm" : "text-mist hover:text-white"}`}
             >
-              {item.label}
+              {t(item.label)}
             </button>
           );
         })}
       </nav>
+    </Fragment>
     </main>
   );
 }

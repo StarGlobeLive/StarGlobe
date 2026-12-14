@@ -1,6 +1,6 @@
 "use client";
 
-import { launchShareText, launchShareUrl, type LaunchSummary } from "@starglobe/data";
+import { launchShareText, launchShareUrl, t, type LaunchSummary } from "@starglobe/data";
 import { useState } from "react";
 
 /** Share a launch page (its OG image is the countdown card): native share sheet, else copy the link. */
@@ -22,8 +22,8 @@ export function ShareLaunchButton({ launch, label = "Share", className = "" }: {
     }
   }
   return (
-    <button type="button" onClick={share} aria-label={label} className={"rounded-full border border-cyan/60 px-3 py-2 text-sm text-cyan hover:bg-cyan/10 " + className}>
-      {done ?? "⤴"} {label}
+    <button type="button" onClick={share} aria-label={t(label)} className={"rounded-full border border-cyan/60 px-3 py-2 text-sm text-cyan hover:bg-cyan/10 " + className}>
+      {done ?? "⤴"} {t(label)}
     </button>
   );
 }

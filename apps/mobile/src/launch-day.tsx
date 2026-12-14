@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { LAUNCH_DAY_TEXT, alertsSuggested, formatWhen, missionShortName, pickLaunchDay, rememberNets, type LaunchDayKind, type LaunchSummary, type NetMemory } from "@starglobe/data";
+import { LAUNCH_DAY_TEXT, alertsSuggested, formatWhen, missionShortName, pickLaunchDay, rememberNets, type LaunchDayKind, type LaunchSummary, type NetMemory, t } from "@starglobe/data";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { countdownText, useNow } from "./hud";
@@ -49,7 +49,7 @@ export function NotifyButton({ launch }: { launch: LaunchSummary }) {
     if (!on && notificationsSupported()) {
       const allowed = await ensurePermission();
       if (!allowed) {
-        setNote("Notifications are off for StarGlobe. Enable them in system settings, then try again.");
+        setNote(t("Notifications are off for StarGlobe. Enable them in system settings, then try again."));
         return;
       }
     }

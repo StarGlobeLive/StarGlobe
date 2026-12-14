@@ -1,27 +1,28 @@
 import type { LaunchSummary } from "./types";
+import { t, uiLocale } from "./i18n";
 
 const COARSE_YEAR = new Set(["Y", "FY", "DEC", "H1", "H2"]);
 const COARSE_MONTH = new Set(["M", "Q1", "Q2", "Q3", "Q4"]);
 
 export function formatWhen(launch: Pick<LaunchSummary, "net" | "netPrecision">, timeZone?: string): string {
   const date = new Date(launch.net);
-  if (Number.isNaN(date.getTime())) return "Date pending";
+  if (Number.isNaN(date.getTime())) return t("Date pending");
   if (COARSE_YEAR.has(launch.netPrecision)) {
-    if (launch.netPrecision === "H1") return `First half of ${date.getUTCFullYear()}`;
-    if (launch.netPrecision === "H2") return `Second half of ${date.getUTCFullYear()}`;
-    if (launch.netPrecision === "FY") return `Fiscal year ${date.getUTCFullYear()}`;
-    if (launch.netPrecision === "DEC") return `Around the ${date.getUTCFullYear()}s`;
+    if (launch.netPrecision === "H1") return t("First half of {y}", { y: date.getUTCFullYear() });
+    if (launch.netPrecision === "H2") return t("Second half of {y}", { y: date.getUTCFullYear() });
+    if (launch.netPrecision === "FY") return t("Fiscal year {y}", { y: date.getUTCFullYear() });
+    if (launch.netPrecision === "DEC") return t("Around the {y}s", { y: date.getUTCFullYear() });
     return String(date.getUTCFullYear());
   }
   if (COARSE_MONTH.has(launch.netPrecision)) {
-    const month = new Intl.DateTimeFormat("en", { month: "long", year: "numeric", timeZone: "UTC" }).format(date);
+    const month = new Intl.DateTimeFormat(uiLocale(), { month: "long", year: "numeric", timeZone: "UTC" }).format(date);
     if (launch.netPrecision.startsWith("Q")) return `${launch.netPrecision.replace("Q", "Q")} ${date.getUTCFullYear()}`;
     return `NET ${month}`;
   }
   if (launch.netPrecision === "DAY") {
-    return new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(date);
+    return new Intl.DateTimeFormat(uiLocale(), { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(date);
   }
-  return new Intl.DateTimeFormat("en", {
+  return new Intl.DateTimeFormat(uiLocale(), {
     day: "numeric",
     month: "short",
     year: "numeric",

@@ -1,4 +1,4 @@
-import { LAUNCH_BASES, basesByRegion, findBase, type CadenceTier } from "@starglobe/data";
+import { LAUNCH_BASES, basesByRegion, findBase, type CadenceTier, t } from "@starglobe/data";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { setSelectedBase } from "./globe/globe-prefs";
@@ -15,10 +15,10 @@ function Legend({ center }: { center?: boolean }) {
   return (
     <View style={[s.legend, center && { justifyContent: "center" }]}>
       <View style={[s.legendDot, { backgroundColor: TIER.major.color, shadowColor: TIER.major.color }]} />
-      <Text style={s.legendText}>Major hubs</Text>
+      <Text style={s.legendText}>{t("Major hubs")}</Text>
       <Text style={s.legendText}>·</Text>
       <View style={[s.legendDot, { backgroundColor: TIER.medium.color, shadowColor: TIER.medium.color }]} />
-      <Text style={s.legendText}>Active & emerging bases</Text>
+      <Text style={s.legendText}>{t("Active & emerging bases")}</Text>
     </View>
   );
 }
@@ -44,11 +44,11 @@ export function BaseCard({ baseId, bottom, maxListHeight }: { baseId: string | n
         <Glass style={s.card} intensity={70}>
           <View style={s.head}>
             <View style={{ flex: 1 }}>
-              <Text style={s.kicker}>ORBITAL LAUNCH BASES</Text>
+              <Text style={s.kicker}>{t("ORBITAL LAUNCH BASES")}</Text>
               <Text style={s.title}>{LAUNCH_BASES.length} sites worldwide</Text>
               <Legend />
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close the base list" onPress={() => { tap("light"); setBrowsing(false); }} style={s.close} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t("Close the base list")} onPress={() => { tap("light"); setBrowsing(false); }} style={s.close} hitSlop={8}>
               <Icon name="close" size={24} color="#fff" />
             </Pressable>
           </View>
@@ -105,34 +105,34 @@ export function BaseCard({ baseId, bottom, maxListHeight }: { baseId: string | n
       <Glass style={[s.card, { borderColor: tier.color + "88" }]} intensity={70}>
         <View style={s.head}>
           <View style={{ flex: 1 }}>
-            <Text style={[s.kicker, { color: tier.color }]}>{tier.label.toUpperCase()}</Text>
+            <Text style={[s.kicker, { color: tier.color }]}>{t(tier.label).toUpperCase()}</Text>
             <Text style={s.title}>{base.name}</Text>
             <Text style={s.country}>{base.country}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close base info" onPress={() => { tap("light"); setSelectedBase(null); }} style={s.close} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("Close base info")} onPress={() => { tap("light"); setSelectedBase(null); }} style={s.close} hitSlop={8}>
             <Icon name="close" size={24} color="#fff" />
           </Pressable>
         </View>
         <ScrollView style={{ maxHeight: maxListHeight }} showsVerticalScrollIndicator={false}>
           <View style={s.facts}>
-            <Fact label="Launch company / entity" value={base.entities} />
-            <Fact label="Launches per year" value={base.launchesPerYear} accent={tier.color} />
-            <Fact label="Rockets" value={base.vehicles} />
-            <Fact label="Founded" value={base.founded} />
-            <Fact label="First orbital launch" value={base.firstOrbital} />
-            <Fact label="Notable pads" value={base.notablePads} />
+            <Fact label={t("Launch company / entity")} value={base.entities} />
+            <Fact label={t("Launches per year")} value={base.launchesPerYear} accent={tier.color} />
+            <Fact label={t("Rockets")} value={base.vehicles} />
+            <Fact label={t("Founded")} value={base.founded} />
+            <Fact label={t("First orbital launch")} value={base.firstOrbital} />
+            <Fact label={t("Notable pads")} value={base.notablePads} />
           </View>
           <Text style={s.notes}>{base.notes}</Text>
           {base.anecdote ? (
             <View style={[s.lore, { borderColor: tier.color + "66" }]}>
-              <Text style={[s.loreHead, { color: tier.color }]}>✦ DID YOU KNOW</Text>
+              <Text style={[s.loreHead, { color: tier.color }]}>{t("✦ DID YOU KNOW")}</Text>
               <Text style={s.loreText}>{base.anecdote}</Text>
             </View>
           ) : null}
         </ScrollView>
         <Pressable accessibilityRole="button" onPress={() => { tap("light"); setBrowsing(true); }} style={s.browse}>
           <Icon name="list" size={16} color={C.cyan} />
-          <Text style={s.browseText}>Browse all bases</Text>
+          <Text style={s.browseText}>{t("Browse all bases")}</Text>
         </Pressable>
       </Glass>
     </Animated.View>

@@ -1,33 +1,62 @@
 import type { LaunchSummary } from "./types";
+import { t } from "./i18n";
 
 /** All user-facing copy for launch-day alerts and the banner (one place, ready for translation). */
 export const LAUNCH_DAY_TEXT = {
-  notifyMe: "Notify me",
-  notifying: "Notifying",
-  suggested: "Suggested",
-  suggestedHint: "Starship flight: alerts suggested",
-  needPrecise: "Alerts unlock when the NET is down to the hour.",
-  bannerKicker: "LAUNCH DAY",
-  offsetsLine: "T-24h · T-1h · T-10 min · liftoff",
-  scrubDetail: (newNet: string) => "Scrubbed. New NET " + newNet,
-  holdDetail: "Countdown on hold",
-  goDetail: "Go for launch",
-  tbcDetail: "Time to be confirmed",
-  liftoffDetail: "Liftoff! Follow it live",
-  doneDetail: "Flight complete",
-  alertBody: (vehicle: string, pad: string) => vehicle + " from " + pad + ". Unofficial StarGlobe alert.",
-  webNotifyDenied: "Browser notifications are blocked. The in-page banner still works.",
-  webNotifyOpenOnly: "Browser alerts fire while this page stays open.",
+  get notifyMe() {
+    return t("Notify me");
+  },
+  get notifying() {
+    return t("Notifying");
+  },
+  get suggested() {
+    return t("Suggested");
+  },
+  get suggestedHint() {
+    return t("Starship flight: alerts suggested");
+  },
+  get needPrecise() {
+    return t("Alerts unlock when the NET is down to the hour.");
+  },
+  get bannerKicker() {
+    return t("LAUNCH DAY");
+  },
+  get offsetsLine() {
+    return t("T-24h · T-1h · T-10 min · liftoff");
+  },
+  scrubDetail: (newNet: string) => t("Scrubbed. New NET {net}", { net: newNet }),
+  get holdDetail() {
+    return t("Countdown on hold");
+  },
+  get goDetail() {
+    return t("Go for launch");
+  },
+  get tbcDetail() {
+    return t("Time to be confirmed");
+  },
+  get liftoffDetail() {
+    return t("Liftoff! Follow it live");
+  },
+  get doneDetail() {
+    return t("Flight complete");
+  },
+  alertBody: (vehicle: string, pad: string) => t("{vehicle} from {pad}. Unofficial StarGlobe alert.", { vehicle, pad }),
+  get webNotifyDenied() {
+    return t("Browser notifications are blocked. The in-page banner still works.");
+  },
+  get webNotifyOpenOnly() {
+    return t("Browser alerts fire while this page stays open.");
+  },
 } as const;
 
 export type AlertOffsetId = "t24h" | "t1h" | "t10" | "t0";
 
 /** Alert moments before NET (ms), with short labels for pills and notification titles. */
 export const ALERT_OFFSETS: { id: AlertOffsetId; ms: number; label: string; title: string }[] = [
-  { id: "t24h", ms: 24 * 3600_000, label: "T-24h", title: "T-24 hours" },
-  { id: "t1h", ms: 3600_000, label: "T-1h", title: "T-1 hour" },
-  { id: "t10", ms: 10 * 60_000, label: "T-10m", title: "T-10 minutes" },
-  { id: "t0", ms: 0, label: "Liftoff", title: "Liftoff" },
+  { id: "t24h", ms: 24 * 3600_000, label: "T-24h", get title() { return t("T-24 hours"); } },
+  { id: "t1h", ms: 3600_000, label: "T-1h", get title() { return t("T-1 hour"); } },
+  { id: "t10", ms: 10 * 60_000, label: "T-10m", get title() { return t("T-10 minutes"); } },
+  { id: "t0", ms: 0, get label() { return t("Liftoff"); }, get title() { return t("Liftoff"); } },
 ];
 
 export type LaunchDayKind = "go" | "hold" | "scrub" | "tbc" | "liftoff" | "done";
@@ -36,9 +65,15 @@ export const LAUNCH_DAY_LABEL: Record<LaunchDayKind, string> = {
   go: "GO",
   hold: "HOLD",
   scrub: "SCRUB",
-  tbc: "TBC",
-  liftoff: "LIFTOFF",
-  done: "DONE",
+  get tbc() {
+    return t("TBC");
+  },
+  get liftoff() {
+    return t("LIFTOFF");
+  },
+  get done() {
+    return t("DONE");
+  },
 };
 
 /** What we remember about a launch's NET between refreshes, to spot scrubs (Launch Library has no scrub status). */

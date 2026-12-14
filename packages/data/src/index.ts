@@ -70,3 +70,4 @@ export { LAUNCH_DAY_TEXT, LAUNCH_DAY_LABEL, ALERT_OFFSETS, rememberNets, launchD
 export type { AlertOffsetId, LaunchDayKind, LaunchDayState, NetMemory } from "./launch-day";
 export { SIGHTING_TEXT, COMPASS_16, PLANNER_CITIES, planSighting, ascentTrack, lookAngles, sunElevationDeg, compassOf, subsolar } from "./sighting";
 export type { SightingPlan, SkyPoint, PlannerCity } from "./sighting";
+export * from "./i18n";

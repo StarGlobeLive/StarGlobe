@@ -1,3 +1,4 @@
+import { t } from "@starglobe/data";
 /* eslint-disable @typescript-eslint/no-require-imports */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
@@ -200,7 +201,7 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
           hitSlop={{ top: 6, bottom: 6 }}
         >
           <Text numberOfLines={1} style={[g.segText, option.id === value && { color: C.text, fontWeight: "700" }]}>
-            {option.label}
+            {t(option.label)}
           </Text>
         </Pressable>
       ))}

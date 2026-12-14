@@ -1,4 +1,4 @@
-import { formatReplayClock, replayCaption, replayProfileFor, missionShortName, type LaunchSummary } from "@starglobe/data";
+import { formatReplayClock, replayCaption, replayProfileFor, missionShortName, type LaunchSummary, t, uiLocale } from "@starglobe/data";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
 import { armReplay, getReplaySnapshot, replayClock, seekReplay, stopReplay, subscribeReplay, type ReplaySpeed } from "./globe/replay-clock";
@@ -58,7 +58,7 @@ export function PreviewSheet({ launch, bottom, reduce, onClose }: { launch: Laun
                 {missionShortName(launch.name)}
               </Text>
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close flight path" onPress={() => { tap("medium"); onClose(); }} style={s.close} hitSlop={10}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t("Close flight path")} onPress={() => { tap("medium"); onClose(); }} style={s.close} hitSlop={10}>
               <Icon name="close" size={24} color="#ffffff" />
             </Pressable>
           </View>
@@ -74,7 +74,7 @@ export function PreviewSheet({ launch, bottom, reduce, onClose }: { launch: Laun
             <View style={s.clockRow}>
               <Text style={[s.clock, { color: accent }]}>{formatReplayClock(snap.tSec)}</Text>
               <Text style={s.meta}>
-                {snap.altKm.toFixed(0)} km · {Math.round(snap.speedKmh).toLocaleString("en-US")} km/h
+                {snap.altKm.toFixed(0)} km · {Math.round(snap.speedKmh).toLocaleString(uiLocale())} km/h
               </Text>
             </View>
             <View style={s.bar}>

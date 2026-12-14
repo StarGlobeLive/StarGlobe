@@ -40,8 +40,7 @@ import {
   type HubImage,
   type HubLink,
   type LaunchSummary,
-  type Milestone,
-} from "@starglobe/data";
+  type Milestone, t, uiLocale } from "@starglobe/data";
 import Link from "next/link";
 import { SkyAlertsControls } from "./sky-card";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -63,13 +62,13 @@ function countdown(launch: LaunchSummary, now: number) {
 
 function day(iso: string) {
   const d = new Date(iso);
-  return Number.isFinite(d.getTime()) ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : iso;
+  return Number.isFinite(d.getTime()) ? d.toLocaleDateString(uiLocale(), { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : iso;
 }
 
 function milestoneDate(item: Milestone) {
   if (item.precision === "month") {
     const d = new Date(`${item.date}-01T00:00:00Z`);
-    return d.toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+    return d.toLocaleDateString(uiLocale(), { month: "short", year: "numeric", timeZone: "UTC" });
   }
   return day(`${item.date}T00:00:00Z`);
 }
@@ -136,7 +135,7 @@ export function Photo({ image, hero = false }: { image: HubImage; hero?: boolean
 }
 
 function OutcomeBadge({ flight }: { flight: HubFlight }) {
-  return <span className={`rounded-full border px-2 py-0.5 font-mono text-[10px] tracking-[0.12em] ${OUTCOME_STYLE[flight.outcome]}`}>{OUTCOME_LABEL[flight.outcome].toUpperCase()}</span>;
+  return <span className={`rounded-full border px-2 py-0.5 font-mono text-[10px] tracking-[0.12em] ${OUTCOME_STYLE[flight.outcome]}`}>{t(OUTCOME_LABEL[flight.outcome]).toUpperCase()}</span>;
 }
 
 const TONE_CLASS = { good: "text-emerald-300", bad: "text-[#ffb4a8]", info: "text-cyan" } as const;
@@ -146,7 +145,7 @@ function FlightLogCard({ entry, onReplay }: { entry: FlightLogEntry; onReplay?: 
   return (
     <div className="grid gap-3 rounded-2xl border border-cyan/25 bg-cyan/[0.05] p-3" data-ui="flight-log">
       <div>
-        <div className="font-mono text-[10px] tracking-[0.18em] text-mist">FLIGHT LOG</div>
+        <div className="font-mono text-[10px] tracking-[0.18em] text-mist">{t("FLIGHT LOG")}</div>
         <div className="mt-1 font-semibold text-white">{entry.reached}</div>
         <div className="text-xs text-mist">
           {entry.booster} / {entry.ship} · Block {entry.block} · {entry.pad} · {entry.payload}
@@ -154,11 +153,11 @@ function FlightLogCard({ entry, onReplay }: { entry: FlightLogEntry; onReplay?: 
       </div>
       <div className="grid grid-cols-2 gap-2 text-xs">
         <div>
-          <div className="font-mono text-[10px] tracking-[0.14em] text-mist">BOOSTER · {STAGE_RESULT_LABEL[entry.boosterResult].toUpperCase()}</div>
+          <div className="font-mono text-[10px] tracking-[0.14em] text-mist">BOOSTER · {t(STAGE_RESULT_LABEL[entry.boosterResult]).toUpperCase()}</div>
           <div className="mt-0.5 text-white/85">{entry.boosterNote}</div>
         </div>
         <div>
-          <div className="font-mono text-[10px] tracking-[0.14em] text-mist">SHIP · {STAGE_RESULT_LABEL[entry.shipResult].toUpperCase()}</div>
+          <div className="font-mono text-[10px] tracking-[0.14em] text-mist">SHIP · {t(STAGE_RESULT_LABEL[entry.shipResult]).toUpperCase()}</div>
           <div className="mt-0.5 text-white/85">{entry.shipNote}</div>
         </div>
       </div>
@@ -172,10 +171,10 @@ function FlightLogCard({ entry, onReplay }: { entry: FlightLogEntry; onReplay?: 
       </ol>
       {onReplay ? (
         <button type="button" onClick={() => onReplay(flightLogLaunch(entry))} className="rounded-full border border-cyan/55 bg-cyan/10 px-3 py-2 text-sm font-medium text-cyan hover:bg-cyan/20">
-          ▶ Replay on globe
+          {t("▶ Replay on globe")}
         </button>
       ) : null}
-      <p className="text-[11px] text-mist/80">Replay path is illustrative (modelled ground track, long coasts compressed), not SpaceX trajectory data.</p>
+      <p className="text-[11px] text-mist/80">{t("Replay path is illustrative (modelled ground track, long coasts compressed), not SpaceX trajectory data.")}</p>
     </div>
   );
 }
@@ -201,7 +200,7 @@ function HardwareSection() {
           </div>
         ))}
       </div>
-      <Segmented options={[{ id: "booster", label: "Super Heavy" }, { id: "ship", label: "Ships" }]} value={kind} onChange={setKind} />
+      <Segmented options={[{ id: "booster", label: t("Super Heavy") }, { id: "ship", label: t("Ships") }]} value={kind} onChange={setKind} />
       <ul className="grid gap-1">
         {list.map((item) => {
           const status = HARDWARE_STATUS[item.status];
@@ -211,10 +210,10 @@ function HardwareSection() {
               <span className="min-w-0">
                 <span className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full border px-2 py-0.5 font-mono text-[10px] tracking-[0.12em]" style={{ color: status.color, borderColor: status.color }}>
-                    {status.label.toUpperCase()}
+                    {t(status.label).toUpperCase()}
                   </span>
                   <span className="text-xs text-mist">
-                    {item.block ? "Block " + item.block : "Prototype"} · {item.flights.length ? item.flights.map((n) => "F" + n).join(" · ") : "No flights"}
+                    {item.block ? t("Block") + " " + item.block : t("Prototype")} · {item.flights.length ? item.flights.map((n) => "F" + n).join(" · ") : t("No flights")}
                   </span>
                 </span>
                 <span className="mt-1 block text-xs text-white/80">
@@ -235,7 +234,7 @@ function SizesSection() {
   const svg = useMemo(() => rocketCompareSvg(), []);
   return (
     <div className="grid gap-3" data-ui="rocket-sizes">
-      <Section title="TO SCALE" accent="text-warm">
+      <Section title={t("TO SCALE")} accent="text-warm">
         <div className="overflow-x-auto rounded-2xl border border-cyan/15 bg-black/30 p-2">
           <div className="min-w-[640px]" dangerouslySetInnerHTML={{ __html: svg }} />
         </div>
@@ -250,15 +249,15 @@ function SizesSection() {
             </div>
             <div className="mt-2 grid grid-cols-3 gap-2 text-sm">
               <div>
-                <div className="font-mono text-[10px] tracking-[0.14em] text-mist">HEIGHT</div>
+                <div className="font-mono text-[10px] tracking-[0.14em] text-mist">{t("HEIGHT")}</div>
                 <div className="text-white/90">{rocket.heightM} m</div>
               </div>
               <div>
-                <div className="font-mono text-[10px] tracking-[0.14em] text-mist">LIFTOFF THRUST</div>
+                <div className="font-mono text-[10px] tracking-[0.14em] text-mist">{t("LIFTOFF THRUST")}</div>
                 <div className="text-white/90">{formatThrust(rocket.liftoffThrustKn)}</div>
               </div>
               <div>
-                <div className="font-mono text-[10px] tracking-[0.14em] text-mist">TO LEO</div>
+                <div className="font-mono text-[10px] tracking-[0.14em] text-mist">{t("TO LEO")}</div>
                 <div className="text-white/90">{formatTonnes(rocket.leoKg)}</div>
               </div>
             </div>
@@ -278,7 +277,7 @@ export function FlightDetail({ flight, onBack, onReplay }: { flight: HubFlight; 
     <article className="grid gap-4" data-ui="flight-detail">
       {onBack ? (
         <button type="button" onClick={onBack} className="justify-self-start text-sm text-cyan">
-          ← All Starship flights
+          {t("← All Starship flights")}
         </button>
       ) : null}
       <header>
@@ -312,18 +311,18 @@ export function FlightDetail({ flight, onBack, onReplay }: { flight: HubFlight; 
             </a>
           ))}
           <Link href={`/launches/${flight.slug}`} className="flex-1 rounded-full border border-cyan/60 px-3 py-2 text-center text-sm text-cyan hover:bg-cyan/10">
-            Replay on globe
+            {t("Replay on globe")}
           </Link>
         </div>
       ) : null}
-      <Section title="OBJECTIVES">
+      <Section title={t("OBJECTIVES")}>
         <ul className="list-disc space-y-1 pl-5 text-sm text-white/85">
           {flight.objectives.map((item) => (
             <li key={item}>{item}</li>
           ))}
         </ul>
       </Section>
-      <Section title="FIRSTS & MILESTONES" accent="text-warm">
+      <Section title={t("FIRSTS & MILESTONES")} accent="text-warm">
         <ul className="space-y-1 text-sm text-white/85">
           {flight.firsts.map((item) => (
             <li key={item}>★ {item}</li>
@@ -331,7 +330,7 @@ export function FlightDetail({ flight, onBack, onReplay }: { flight: HubFlight; 
         </ul>
       </Section>
       {flight.timeline.length ? (
-        <Section title="FLIGHT TIMELINE (SPACEX)">
+        <Section title={t("FLIGHT TIMELINE (SPACEX)")}>
           <ol className="grid gap-1 text-sm">
             {flight.timeline.map((entry) => (
               <li key={`${entry.t}-${entry.event}`} className="grid grid-cols-[72px_1fr] gap-2">
@@ -343,7 +342,7 @@ export function FlightDetail({ flight, onBack, onReplay }: { flight: HubFlight; 
         </Section>
       ) : null}
       {flight.summary.length ? (
-        <Section title="WHAT HAPPENED (SPACEX ACCOUNT)">
+        <Section title={t("WHAT HAPPENED (SPACEX ACCOUNT)")}>
           <div className="grid gap-2 text-sm leading-relaxed text-mist">
             {flight.summary.map((para) => (
               <p key={para.slice(0, 40)}>{para}</p>
@@ -352,7 +351,7 @@ export function FlightDetail({ flight, onBack, onReplay }: { flight: HubFlight; 
         </Section>
       ) : null}
       {rest.length ? (
-        <Section title="PHOTOS">
+        <Section title={t("PHOTOS")}>
           <div className="grid grid-cols-2 gap-2">
             {rest.map((image) => (
               <Photo key={image.src} image={image} />
@@ -377,7 +376,7 @@ function ReadinessCard() {
       <button type="button" onClick={() => setOpenList((value) => !value)} className="w-full text-left">
         <div className="flex items-center gap-2">
           <span className="flex-1 font-mono text-[10px] tracking-[0.18em] text-mist">
-            READINESS · FLIGHT {plan.flightNumber} · {plan.booster} / {plan.ship}
+            {t("READINESS · FLIGHT {n}", { n: plan.flightNumber })} · {plan.booster} / {plan.ship}
           </span>
           <span className="text-xl tabular-nums text-emerald-300">{pct}%</span>
         </div>
@@ -385,9 +384,9 @@ function ReadinessCard() {
           <div className="h-full rounded-full bg-emerald-300" style={{ width: pct + "%" }} />
         </div>
         <div className="text-xs text-mist">
-          NET {day(plan.net + "T00:00:00Z")} · {plan.site} · {counts.done} done · {counts.pending} pending · {counts.unknown} unknown
+          NET {day(plan.net + "T00:00:00Z")} · {plan.site} · {t("{done} done · {pending} pending · {unknown} unknown", { done: counts.done, pending: counts.pending, unknown: counts.unknown })}
         </div>
-        <div className="mt-1 text-xs text-cyan">{openList ? "Hide milestones ▲" : "Show milestones ▼"}</div>
+        <div className="mt-1 text-xs text-cyan">{openList ? t("Hide milestones ▲") : t("Show milestones ▼")}</div>
       </button>
       {openList ? (
         <ol className="mt-3 grid gap-2 border-l border-cyan/20 pl-3">
@@ -395,7 +394,7 @@ function ReadinessCard() {
             <li key={item.id} className="relative">
               <span className="absolute -left-[17px] top-1.5 h-2 w-2 rounded-full" style={{ backgroundColor: READINESS_COLOR[item.status] }} />
               <div className="font-mono text-[10px] text-mist">
-                {item.date ? day(item.date + "T00:00:00Z") : "Date unknown"} · {item.status.toUpperCase()}
+                {item.date ? day(item.date + "T00:00:00Z") : t("Date unknown")} · {t(item.status).toUpperCase()}
               </div>
               <div className="text-sm text-white/90">{item.label}</div>
               <div className="text-xs text-mist">{item.detail}</div>
@@ -408,7 +407,7 @@ function ReadinessCard() {
       ) : null}
       {openList ? (
         <p className="mt-2 text-[11px] text-mist/80">
-          {plan.note} Checked {day(plan.checked + "T00:00:00Z")}. Unofficial: the % is the share of listed steps reported done, not a go/no-go.
+          {plan.note} {t("Checked {date}. Unofficial: readiness % is just the share of listed steps reported done, not a go/no-go.", { date: day(plan.checked + "T00:00:00Z") })}
         </p>
       ) : null}
     </div>
@@ -429,7 +428,7 @@ export function StarshipHubPanel({ launches, now, onPreview }: { launches: Launc
   if (open) return <FlightDetail flight={open} onBack={() => setOpen(null)} onReplay={onPreview} />;
   return (
     <div className="grid gap-5" data-ui="starship-hub">
-      <Section title="UPCOMING STARSHIP" accent="text-warm">
+      <Section title={t("UPCOMING STARSHIP")} accent="text-warm">
         {upcoming.length ? (
           upcoming.map((launch) => (
             <div key={launch.id} className="rounded-2xl border border-cyan/20 bg-white/[0.04] p-3">
@@ -443,21 +442,21 @@ export function StarshipHubPanel({ launches, now, onPreview }: { launches: Launc
               <div className="mt-2 flex gap-2">
                 {onPreview ? (
                   <button type="button" onClick={() => onPreview(launch)} className="flex-1 rounded-full border border-cyan/55 bg-cyan/10 px-3 py-1.5 text-sm font-medium text-cyan hover:bg-cyan/20">
-                    Preview flight path
+                    {t("Preview flight path")}
                   </button>
                 ) : null}
                 <Link href={`/launches/${launch.slug}`} className="flex-1 rounded-full border border-cyan/50 px-3 py-1.5 text-center text-sm text-cyan">
-                  Mission file
+                  {t("Mission file")}
                 </Link>
               </div>
             </div>
           ))
         ) : (
-          <p className="text-sm text-mist">No Starship flight has a NET in the feed right now.</p>
+          <p className="text-sm text-mist">{t("No Starship flight has a NET in the feed right now.")}</p>
         )}
       </Section>
       <ReadinessCard />
-      <Section title="LAUNCH & SKY ALERTS" accent="text-warm">
+      <Section title={t("LAUNCH & SKY ALERTS")} accent="text-warm">
         <div className="rounded-2xl border border-cyan/20 bg-white/[0.04] p-3">
           <SkyAlertsControls links="starlink" compact />
         </div>
@@ -491,7 +490,7 @@ export function StarshipHubPanel({ launches, now, onPreview }: { launches: Launc
       {sub === "hardware" ? <HardwareSection /> : null}
       {sub === "sizes" ? <SizesSection /> : null}
       {sub === "flights" ? (
-      <Section title="FLIGHT LOG · EVERY FLIGHT TEST">
+      <Section title={t("FLIGHT LOG · EVERY FLIGHT TEST")}>
         <p className="text-xs text-mist">
           Tap a flight for key moments{onPreview ? " and a replay on the globe" : ""}. Next: Flight {nextFlightNote.flightNumber}, {nextFlightNote.booster} / {nextFlightNote.ship}, NET {day(nextFlightNote.net + "T00:00:00Z")}.
         </p>
@@ -520,7 +519,7 @@ export function StarshipHubPanel({ launches, now, onPreview }: { launches: Launc
       </Section>
       ) : null}
       {sub === "events" ? (
-      <Section title="KEY EVENTS">
+      <Section title={t("KEY EVENTS")}>
         <ol className="grid gap-2 border-l border-cyan/20 pl-3">
           {events.map((item) => (
             <li key={`${item.date}-${item.title}`} className="relative">
@@ -534,7 +533,7 @@ export function StarshipHubPanel({ launches, now, onPreview }: { launches: Launc
       </Section>
       ) : null}
       {sub === "gallery" && starshipHub.gallery.length ? (
-        <Section title="GALLERY">
+        <Section title={t("GALLERY")}>
           <div className="grid grid-cols-2 gap-2">
             {starshipHub.gallery.map((image) => (
               <Photo key={image.src} image={image} />
@@ -543,7 +542,7 @@ export function StarshipHubPanel({ launches, now, onPreview }: { launches: Launc
         </Section>
       ) : null}
       <p className="text-[11px] text-mist/80">
-        Flight narratives and timelines: SpaceX mission pages. Dates, vehicles and status: Launch Library 2. Photos: Wikimedia Commons, credited per image. Unofficial fan project, not affiliated with SpaceX.
+        {t("Flight narratives and timelines: SpaceX mission pages. Dates, vehicles and status: Launch Library 2. Photos: Wikimedia Commons, credited per image. Unofficial fan project, not affiliated with SpaceX.")}
       </p>
     </div>
   );
@@ -592,7 +591,7 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
           onClick={() => onChange(option.id)}
           className={`min-h-9 flex-1 whitespace-nowrap rounded-[10px] px-3 text-[13px] transition-colors ${option.id === value ? "bg-cyan/20 font-semibold text-white" : "text-mist hover:text-white"}`}
         >
-          {option.label}
+          {t(option.label)}
         </button>
       ))}
     </div>
@@ -624,7 +623,7 @@ export function EngineeringPanel() {
             </Section>
           ))}
           <Sources links={[specsSource]} />
-          <Section title="BLOCK EVOLUTION">
+          <Section title={t("BLOCK EVOLUTION")}>
             <div className="grid gap-2">
               {blockEvolution.map((block) => (
                 <div key={block.name} className="rounded-2xl border border-cyan/15 bg-white/[0.03] p-3">
@@ -644,25 +643,25 @@ export function EngineeringPanel() {
       ) : null}
       {tab === "blueprints" ? (
         <>
-          <Section title="STACK CUTAWAY">
+          <Section title={t("STACK CUTAWAY")}>
             <a href="/eng/stack.svg" target="_blank" rel="noreferrer" className="block overflow-hidden rounded-2xl border border-cyan/25">
               <img src="/eng/stack.svg" alt="Blueprint cutaway of Starship V3 on Super Heavy with tanks, flaps, heat shield, engines, hot-stage ring, grid fins and catch points" className="w-full" width={380} height={800} />
             </a>
           </Section>
-          <Section title="ENGINE LAYOUT">
+          <Section title={t("ENGINE LAYOUT")}>
             <img src="/eng/engines.svg" alt="Engine layout seen from below: 33 Raptors on Super Heavy, 6 on Starship" className="w-full rounded-2xl border border-cyan/25" width={380} height={300} />
           </Section>
-          <p className="text-[11px] text-mist/80">Simplified illustrations drawn for StarGlobe, not to exact scale.</p>
+          <p className="text-[11px] text-mist/80">{t("Simplified illustrations drawn for StarGlobe, not to exact scale.")}</p>
         </>
       ) : null}
       {tab === "engines" ? (
-        <Section title="RAPTOR GENERATIONS">
+        <Section title={t("RAPTOR GENERATIONS")}>
           <Table head={["ENGINE", "THRUST (SL)", "MASS", "NOTES"]} rows={raptorGenerations.map((row) => [<b key="n">{row.name}</b>, row.thrust, row.mass, row.notes])} />
           <Sources links={raptorSources} />
         </Section>
       ) : null}
       {tab === "timeline" ? (
-        <Section title="DEVELOPMENT STEPS">
+        <Section title={t("DEVELOPMENT STEPS")}>
           <ol className="grid gap-2 border-l border-cyan/20 pl-3">
             {devSteps.map((item) => (
               <li key={`${item.date}-${item.title}`} className="relative">
@@ -676,7 +675,7 @@ export function EngineeringPanel() {
         </Section>
       ) : null}
       {tab === "updates" ? (
-        <Section title="HARDWARE & SOFTWARE UPDATES PER FLIGHT">
+        <Section title={t("HARDWARE & SOFTWARE UPDATES PER FLIGHT")}>
           <Table
             head={["FLT", "HARDWARE", "SOFTWARE / OPS"]}
             rows={flightUpdates.map((row) => [
@@ -687,7 +686,7 @@ export function EngineeringPanel() {
               row.software,
             ])}
           />
-          <p className="text-[11px] text-mist/80">Each flight number links to its SpaceX mission page.</p>
+          <p className="text-[11px] text-mist/80">{t("Each flight number links to its SpaceX mission page.")}</p>
         </Section>
       ) : null}
     </div>
@@ -729,20 +728,20 @@ export function NewsPanel() {
   return (
     <div className="grid gap-4" data-ui="news">
       <a href={MISSION_TO_MARS.url} target="_blank" rel="noreferrer" className="block rounded-2xl border border-[#ff7a45]/50 bg-gradient-to-br from-[#3a1206]/80 to-[#120408]/80 p-3 hover:border-[#ff7a45]">
-        <div className="font-mono text-[10px] tracking-[0.22em] text-[#ff9a6a]">MISSION TO MARS</div>
+        <div className="font-mono text-[10px] tracking-[0.22em] text-[#ff9a6a]">{t("MISSION TO MARS")}</div>
         <p className="mt-1 text-sm leading-relaxed text-white/85">{MISSION_TO_MARS.summary}</p>
         <span className="mt-2 inline-block text-sm text-[#ff9a6a]">spacex.com/humanspaceflight/mars →</span>
       </a>
       <Segmented options={[{ id: "all", label: "SpaceX" }, { id: "starship", label: "Starship" }, { id: "mars", label: "Mars" }]} value={filter} onChange={setFilter} />
-      {!data && !failed ? <p className="text-sm text-mist">Loading headlines…</p> : null}
-      {failed ? <p className="text-sm text-mist">News is unavailable right now.</p> : null}
+      {!data && !failed ? <p className="text-sm text-mist">{t("Loading headlines…")}</p> : null}
+      {failed ? <p className="text-sm text-mist">{t("News is unavailable right now.")}</p> : null}
       <div className="grid gap-2">
         {list.map((article) => (
           <ArticleRow key={article.id} article={article} />
         ))}
-        {data && !list.length ? <p className="text-sm text-mist">No matching stories in the latest headlines.</p> : null}
+        {data && !list.length ? <p className="text-sm text-mist">{t("No matching stories in the latest headlines.")}</p> : null}
       </div>
-      <p className="text-[11px] text-mist/80">Headlines from the Spaceflight News API; stories open on the publisher&apos;s site.</p>
+      <p className="text-[11px] text-mist/80">{t("Headlines from the Spaceflight News API; stories open on the publisher's site.")}</p>
     </div>
   );
 }

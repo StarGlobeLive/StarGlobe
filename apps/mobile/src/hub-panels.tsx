@@ -43,8 +43,7 @@ import {
   type HubImage,
   type HubLink,
   type LaunchSummary,
-  type Milestone,
-} from "@starglobe/data";
+  type Milestone, t, uiLocale } from "@starglobe/data";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SvgXml } from "react-native-svg";
@@ -59,11 +58,11 @@ const OUTCOME_COLOR = { success: "#5ee6a0", partial: "#ffc65a", failure: "#ff6b8
 
 function day(iso: string) {
   const d = new Date(iso);
-  return Number.isFinite(d.getTime()) ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : iso;
+  return Number.isFinite(d.getTime()) ? d.toLocaleDateString(uiLocale(), { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : iso;
 }
 
 function milestoneDate(item: Milestone) {
-  if (item.precision === "month") return new Date(`${item.date}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+  if (item.precision === "month") return new Date(`${item.date}-01T00:00:00Z`).toLocaleDateString(uiLocale(), { month: "short", year: "numeric", timeZone: "UTC" });
   return day(`${item.date}T00:00:00Z`);
 }
 
@@ -101,7 +100,7 @@ function Photo({ image, api, hero }: { image: HubImage; api: string; hero?: bool
 
 function Badge({ flight }: { flight: HubFlight }) {
   const color = OUTCOME_COLOR[flight.outcome];
-  return <Text style={[s.badge, { color, borderColor: color }]}>{OUTCOME_LABEL[flight.outcome].toUpperCase()}</Text>;
+  return <Text style={[s.badge, { color, borderColor: color }]}>{t(OUTCOME_LABEL[flight.outcome]).toUpperCase()}</Text>;
 }
 
 const TONE = { good: "#5ee6a0", bad: "#ff6b84", info: "#7ef0ff" } as const;
@@ -110,22 +109,22 @@ const TONE = { good: "#5ee6a0", bad: "#ff6b84", info: "#7ef0ff" } as const;
 function FlightLogCard({ entry, onReplay }: { entry: FlightLogEntry; onReplay?: (launch: LaunchSummary) => void }) {
   return (
     <View style={[hudStyles.card, s.redCard]}>
-      <Text style={s.label}>FLIGHT LOG</Text>
+      <Text style={s.label}>{t("FLIGHT LOG")}</Text>
       <Text style={s.rowTitle}>{entry.reached}</Text>
       <Text style={s.rowMeta}>
         {entry.booster} / {entry.ship} · Block {entry.block} · {entry.pad} · {entry.payload}
       </Text>
       <View style={[s.split, { marginTop: 8 }]}>
         <View style={{ flex: 1 }}>
-          <Text style={s.label}>BOOSTER · {STAGE_RESULT_LABEL[entry.boosterResult].toUpperCase()}</Text>
+          <Text style={s.label}>BOOSTER · {t(STAGE_RESULT_LABEL[entry.boosterResult]).toUpperCase()}</Text>
           <Text style={s.rowMeta}>{entry.boosterNote}</Text>
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={s.label}>SHIP · {STAGE_RESULT_LABEL[entry.shipResult].toUpperCase()}</Text>
+          <Text style={s.label}>SHIP · {t(STAGE_RESULT_LABEL[entry.shipResult]).toUpperCase()}</Text>
           <Text style={s.rowMeta}>{entry.shipNote}</Text>
         </View>
       </View>
-      <Text style={[s.label, { marginTop: 10 }]}>KEY MOMENTS</Text>
+      <Text style={[s.label, { marginTop: 10 }]}>{t("KEY MOMENTS")}</Text>
       {entry.keyMoments.map((moment) => (
         <View key={moment.label} style={s.tl}>
           <Text style={[s.tlTime, { color: TONE[moment.tone] }]}>{moment.t ?? "●"}</Text>
@@ -140,10 +139,10 @@ function FlightLogCard({ entry, onReplay }: { entry: FlightLogEntry; onReplay?: 
           }}
           style={[s.btn, s.btnRedFill]}
         >
-          <Text style={[s.btnText, { color: "#8fe3ff" }]}>▶ Replay on globe</Text>
+          <Text style={[s.btnText, { color: "#8fe3ff" }]}>{t("▶ Replay on globe")}</Text>
         </Pressable>
       ) : null}
-      <Text style={s.fine}>Replay path is illustrative (modelled ground track, long coasts compressed), not SpaceX trajectory data.</Text>
+      <Text style={s.fine}>{t("Replay path is illustrative (modelled ground track, long coasts compressed), not SpaceX trajectory data.")}</Text>
     </View>
   );
 }
@@ -155,9 +154,9 @@ function HardwareRow({ item }: { item: HardwareItem }) {
       <Text style={s.hwId}>{item.id}</Text>
       <View style={{ flex: 1 }}>
         <View style={s.row}>
-          <Text style={[s.badge, { color: status.color, borderColor: status.color }]}>{status.label.toUpperCase()}</Text>
+          <Text style={[s.badge, { color: status.color, borderColor: status.color }]}>{t(status.label).toUpperCase()}</Text>
           <Text style={s.rowMeta}>
-            {item.block ? "Block " + item.block : "Prototype"} · {item.flights.length ? item.flights.map((n) => "F" + n).join(" · ") : "No flights"}
+            {item.block ? t("Block") + " " + item.block : t("Prototype")} · {item.flights.length ? item.flights.map((n) => "F" + n).join(" · ") : t("No flights")}
           </Text>
         </View>
         <Text style={[s.rowMeta2, { marginTop: 3 }]}>
@@ -191,7 +190,7 @@ function HardwareSection() {
         ))}
       </View>
       <View style={{ marginTop: 10 }}>
-        <Segmented options={[{ id: "booster", label: "Super Heavy" }, { id: "ship", label: "Ships" }]} value={kind} onChange={setKind} />
+        <Segmented options={[{ id: "booster", label: t("Super Heavy") }, { id: "ship", label: t("Ships") }]} value={kind} onChange={setKind} />
       </View>
       {list.map((item) => (
         <HardwareRow key={item.id} item={item} />
@@ -209,7 +208,7 @@ function SizesSection() {
   const scale = 1.25;
   return (
     <>
-      <H red>TO SCALE</H>
+      <H red>{t("TO SCALE")}</H>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={hudStyles.card}>
         <SvgXml xml={xml} width={vw * scale} height={vh * scale} />
       </ScrollView>
@@ -222,15 +221,15 @@ function SizesSection() {
           </View>
           <View style={[s.split, { marginTop: 6 }]}>
             <View style={{ flex: 1 }}>
-              <Text style={s.label}>HEIGHT</Text>
+              <Text style={s.label}>{t("HEIGHT")}</Text>
               <Text style={s.body}>{rocket.heightM} m</Text>
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={s.label}>LIFTOFF THRUST</Text>
+              <Text style={s.label}>{t("LIFTOFF THRUST")}</Text>
               <Text style={s.body}>{formatThrust(rocket.liftoffThrustKn)}</Text>
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={s.label}>TO LEO</Text>
+              <Text style={s.label}>{t("TO LEO")}</Text>
               <Text style={s.body}>{formatTonnes(rocket.leoKg)}</Text>
             </View>
           </View>
@@ -248,7 +247,7 @@ function FlightDetail({ flight, api, onBack, onReplay }: { flight: HubFlight; ap
   return (
     <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
       <Pressable onPress={onBack} hitSlop={8}>
-        <Text style={s.back}>← All Starship flights</Text>
+        <Text style={s.back}>{t("← All Starship flights")}</Text>
       </Pressable>
       <View style={s.row}>
         <Badge flight={flight} />
@@ -276,32 +275,32 @@ function FlightDetail({ flight, api, onBack, onReplay }: { flight: HubFlight; ap
           <Text style={[s.btnText, { color: "#dbeaf3" }]}>▶ {link.label}</Text>
         </Pressable>
       ))}
-      <H>OBJECTIVES</H>
+      <H>{t("OBJECTIVES")}</H>
       {flight.objectives.map((item) => (
         <Text key={item} style={s.bullet}>
           • {item}
         </Text>
       ))}
-      <H red>FIRSTS & MILESTONES</H>
+      <H red>{t("FIRSTS & MILESTONES")}</H>
       {flight.firsts.map((item) => (
         <Text key={item} style={s.bullet}>
           ★ {item}
         </Text>
       ))}
-      {flight.timeline.length ? <H>FLIGHT TIMELINE (SPACEX)</H> : null}
+      {flight.timeline.length ? <H>{t("FLIGHT TIMELINE (SPACEX)")}</H> : null}
       {flight.timeline.map((entry) => (
         <View key={`${entry.t}-${entry.event}`} style={s.tl}>
           <Text style={s.tlTime}>T+{entry.t}</Text>
           <Text style={[s.body, { flex: 1 }]}>{entry.event}</Text>
         </View>
       ))}
-      {flight.summary.length ? <H>WHAT HAPPENED (SPACEX ACCOUNT)</H> : null}
+      {flight.summary.length ? <H>{t("WHAT HAPPENED (SPACEX ACCOUNT)")}</H> : null}
       {flight.summary.map((para) => (
         <Text key={para.slice(0, 40)} style={s.para}>
           {para}
         </Text>
       ))}
-      {rest.length ? <H>PHOTOS</H> : null}
+      {rest.length ? <H>{t("PHOTOS")}</H> : null}
       {rest.length ? (
         <View style={s.split}>
           {rest.map((image) => (
@@ -325,16 +324,16 @@ function ReadinessCard() {
     <View style={[hudStyles.card, s.redCard]}>
       <Pressable onPress={() => { tap("light"); setOpen((value) => !value); }}>
         <View style={s.row}>
-          <Text style={[s.label, { flex: 1, marginBottom: 0 }]}>READINESS · FLIGHT {plan.flightNumber} · {plan.booster} / {plan.ship}</Text>
+          <Text style={[s.label, { flex: 1, marginBottom: 0 }]}>{t("READINESS · FLIGHT {n}", { n: plan.flightNumber })} · {plan.booster} / {plan.ship}</Text>
           <Text style={[s.tileNum, { color: "#5ee6a0", fontSize: 20 }]}>{pct}%</Text>
         </View>
         <View style={s.bar}>
           <View style={[s.barFill, { width: `${pct}%` }]} />
         </View>
         <Text style={s.rowMeta}>
-          NET {day(plan.net + "T00:00:00Z")} · {plan.site} · {counts.done} done · {counts.pending} pending · {counts.unknown} unknown
+          NET {day(plan.net + "T00:00:00Z")} · {plan.site} · {t("{done} done · {pending} pending · {unknown} unknown", { done: counts.done, pending: counts.pending, unknown: counts.unknown })}
         </Text>
-        <Text style={[s.link, { marginTop: 4, fontSize: 12 }]}>{open ? "Hide milestones ▲" : "Show milestones ▼"}</Text>
+        <Text style={[s.link, { marginTop: 4, fontSize: 12 }]}>{open ? t("Hide milestones ▲") : t("Show milestones ▼")}</Text>
       </Pressable>
       {open ? (
         <View style={{ marginTop: 8 }}>
@@ -343,7 +342,7 @@ function ReadinessCard() {
               <View style={[s.dot, { backgroundColor: READINESS_COLOR[item.status] }]} />
               <View style={{ flex: 1 }}>
                 <Text style={s.eventDate}>
-                  {item.date ? day(item.date + "T00:00:00Z") : "Date unknown"} · {item.status.toUpperCase()}
+                  {item.date ? day(item.date + "T00:00:00Z") : t("Date unknown")} · {t(item.status).toUpperCase()}
                 </Text>
                 <Text style={s.eventTitle}>{item.label}</Text>
                 <Text style={s.rowMeta}>{item.detail}</Text>
@@ -351,7 +350,7 @@ function ReadinessCard() {
               </View>
             </Pressable>
           ))}
-          <Text style={s.fine}>{plan.note} Checked {day(plan.checked + "T00:00:00Z")}. Unofficial: readiness % is just the share of listed steps reported done, not a go/no-go.</Text>
+          <Text style={s.fine}>{plan.note} {t("Checked {date}. Unofficial: readiness % is just the share of listed steps reported done, not a go/no-go.", { date: day(plan.checked + "T00:00:00Z") })}</Text>
         </View>
       ) : null}
     </View>
@@ -374,7 +373,7 @@ export function StarshipHubPanel({ launches, api, onPreview }: { launches: Launc
   if (opened) return <Push id={`f${opened.flightNumber}`} style={{ flex: 1 }}><FlightDetail flight={opened} api={api} onBack={() => setOpened(null)} onReplay={onPreview} /></Push>;
   return (
     <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
-      <H red>UPCOMING STARSHIP</H>
+      <H red>{t("UPCOMING STARSHIP")}</H>
       {upcoming.length ? (
         upcoming.map((launch) => (
           <View key={launch.id} style={[hudStyles.card, s.redCard]}>
@@ -384,15 +383,15 @@ export function StarshipHubPanel({ launches, api, onPreview }: { launches: Launc
             </Text>
             <Text style={s.clock}>{countdownText(launch, now)}</Text>
             <Pressable onPress={() => onPreview(launch)} style={[s.btn, s.btnRedFill]}>
-              <Text style={[s.btnText, { color: "#8fe3ff" }]}>Preview flight path</Text>
+              <Text style={[s.btnText, { color: "#8fe3ff" }]}>{t("Preview flight path")}</Text>
             </Pressable>
           </View>
         ))
       ) : (
-        <Text style={s.meta}>No Starship flight has a NET in the feed right now.</Text>
+        <Text style={s.meta}>{t("No Starship flight has a NET in the feed right now.")}</Text>
       )}
       <ReadinessCard />
-      <H red>LAUNCH & SKY ALERTS</H>
+      <H red>{t("LAUNCH & SKY ALERTS")}</H>
       <View style={hudStyles.card}>
         <SkyAlertsControls launches={launches} compact />
       </View>
@@ -496,7 +495,7 @@ export function StarshipHubPanel({ launches, api, onPreview }: { launches: Launc
       ) : null}
         </Push>
       ) : null}
-      <Text style={s.fine}>Narratives and timelines: SpaceX mission pages. Dates and vehicles: Launch Library 2. Photos: Wikimedia Commons, credited per image.</Text>
+      <Text style={s.fine}>{t("Narratives and timelines: SpaceX mission pages. Dates and vehicles: Launch Library 2. Photos: Wikimedia Commons, credited per image.")}</Text>
     </ScrollView>
   );
 }
@@ -538,7 +537,7 @@ export function EngineeringPanel() {
                   ))}
                 </View>
               ))}
-              <H>BLOCK EVOLUTION</H>
+              <H>{t("BLOCK EVOLUTION")}</H>
               {blockEvolution.map((block) => (
                 <View key={block.name} style={hudStyles.card}>
                   <Text style={s.rowTitle}>{block.name}</Text>
@@ -550,7 +549,7 @@ export function EngineeringPanel() {
                   ))}
                 </View>
               ))}
-              <Text style={s.fine}>Specs: SpaceX Starship page. Earlier-block figures are approximate.</Text>
+              <Text style={s.fine}>{t("Specs: SpaceX Starship page. Earlier-block figures are approximate.")}</Text>
             </>
           ) : null}
           {tab === "blueprints" ? (
@@ -560,7 +559,7 @@ export function EngineeringPanel() {
                   <SvgXml xml={diagram.svg} width={w} height={(w * diagram.height) / diagram.width} />
                 </View>
               ))}
-              <Text style={s.fine}>Simplified illustrations drawn for StarGlobe, not to exact scale.</Text>
+              <Text style={s.fine}>{t("Simplified illustrations drawn for StarGlobe, not to exact scale.")}</Text>
             </>
           ) : null}
           {tab === "raptor" ? (
@@ -574,7 +573,7 @@ export function EngineeringPanel() {
                   <Text style={[s.body, { marginTop: 4 }]}>{row.notes}</Text>
                 </View>
               ))}
-              <Text style={s.fine}>Raptor 3 thrust is SpaceX's 2024 target figure.</Text>
+              <Text style={s.fine}>{t("Raptor 3 thrust is SpaceX's 2024 target figure.")}</Text>
             </>
           ) : null}
           {tab === "timeline" ? (
@@ -604,7 +603,7 @@ export function EngineeringPanel() {
                   </View>
                 </Pressable>
               ))}
-              <Text style={s.fine}>Tap a flight to open its SpaceX mission page.</Text>
+              <Text style={s.fine}>{t("Tap a flight to open its SpaceX mission page.")}</Text>
             </>
           ) : null}
         </ScrollView>
@@ -637,13 +636,13 @@ export function NewsPanel() {
   return (
     <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
       <Pressable onPress={() => open(MISSION_TO_MARS.url)} style={s.mars}>
-        <Text style={s.marsKicker}>MISSION TO MARS</Text>
+        <Text style={s.marsKicker}>{t("MISSION TO MARS")}</Text>
         <Text style={s.body}>{MISSION_TO_MARS.summary}</Text>
         <Text style={[s.link, { marginTop: 6, color: "#ff9a6a" }]}>spacex.com/humanspaceflight/mars →</Text>
       </Pressable>
       <Segmented options={[{ id: "all", label: "SpaceX" }, { id: "starship", label: "Starship" }, { id: "mars", label: "Mars" }]} value={filter} onChange={setFilter} />
-      {articles === null ? <Text style={s.meta}>Loading headlines…</Text> : null}
-      {articles && !list.length ? <Text style={s.meta}>No matching stories right now.</Text> : null}
+      {articles === null ? <Text style={s.meta}>{t("Loading headlines…")}</Text> : null}
+      {articles && !list.length ? <Text style={s.meta}>{t("No matching stories right now.")}</Text> : null}
       {list.map((article) => (
         <Pressable key={article.id} onPress={() => open(article.url)} style={s.news}>
           {article.image ? <Image source={{ uri: article.image }} style={s.newsImg} /> : null}
@@ -657,7 +656,7 @@ export function NewsPanel() {
           </View>
         </Pressable>
       ))}
-      <Text style={s.fine}>Headlines from the Spaceflight News API; stories open on the publisher's site.</Text>
+      <Text style={s.fine}>{t("Headlines from the Spaceflight News API; stories open on the publisher's site.")}</Text>
     </ScrollView>
   );
 }

@@ -1,9 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { isUpcoming, pickLiveLaunch, type LaunchSummary } from "@starglobe/data";
+import { isUpcoming, pickLiveLaunch, type LaunchSummary, t } from "@starglobe/data";
 import { fallbackUpcoming } from "@starglobe/data/fallback";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { CountdownPill, GlassTabBar, GlidePanel, NextPanel, RoundButton, TAB_BAR_HEIGHT, useNow, type TabId } from "./src/hud";
 import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./src/hub-panels";
@@ -16,6 +16,7 @@ import { Push } from "./src/ui";
 import { getInsets } from "./src/insets";
 import { AlertsPanel } from "./src/alerts-panel";
 import { LaunchDayBanner } from "./src/launch-day";
+import { useLang } from "./src/i18n";
 import { LaunchDetailPanel, ProviderList } from "./src/launch-panels";
 import { FallbackGlobe } from "./src/globe/fallback-globe";
 import { loadPrefs, reconcileReminders } from "./src/reminders";
@@ -232,6 +233,7 @@ export default function App() {
     setOrbitPick(null);
   };
 
+  const lang = useLang();
   return (
     <View style={styles.root}>
       <StatusBar style="light" />
@@ -269,8 +271,9 @@ export default function App() {
           sites={siteLaunches}
         />
       </View>
+      <Fragment key={lang}>
       <Text pointerEvents="none" style={[styles.legal, { bottom: tabBottom + TAB_BAR_HEIGHT + 4 }]}>
-        STARGLOBE · Unofficial fan project, not affiliated with SpaceX
+        {t("STARGLOBE · Unofficial fan project, not affiliated with SpaceX")}
       </Text>
       {live ? null : <CountdownPill launch={nextLaunch} top={insets.top} onPress={() => { setPreview(null); setTab("next"); }} />}
       {live ? null : (
@@ -286,7 +289,7 @@ export default function App() {
         />
       )}
       <View style={[styles.bell, { top: insets.top + 6 }]} pointerEvents="box-none">
-        <RoundButton icon={tab === "alerts" ? "notifications" : "notifications-outline"} label="Alerts" onPress={() => toggle("alerts")} />
+        <RoundButton icon={tab === "alerts" ? "notifications" : "notifications-outline"} label={t("Alerts")} onPress={() => toggle("alerts")} />
       </View>
       {live ? <LiveHud launch={live.launch} sim={live.sim} api={API} top={insets.top} bottom={panelBottom} onClose={stopLive} /> : null}
       {orbitPick && !live && !preview && !tab ? (
@@ -296,7 +299,7 @@ export default function App() {
         <BaseCard baseId={globePrefs.base} bottom={panelBottom} maxListHeight={Math.round(height * 0.42)} />
       ) : null}
       {preview && !live ? <PreviewSheet launch={preview} bottom={panelBottom} reduce={false} onClose={() => setPreview(null)} /> : null}
-      <GlidePanel active={tab} height={panelHeight} bottom={panelBottom} titles={TITLES} onClose={() => setTab(null)}>
+      <GlidePanel active={tab} height={panelHeight} bottom={panelBottom} titles={Object.fromEntries(Object.entries(TITLES).map(([k, v]) => [k, t(v)])) as Record<TabId, string>} onClose={() => setTab(null)}>
         {(shown) => {
           if (shown === "next") {
             return (
@@ -351,6 +354,7 @@ export default function App() {
         }}
       </GlidePanel>
       <GlassTabBar active={tab} bottom={insets.bottom} onSelect={toggle} />
+      </Fragment>
     </View>
   );
 }

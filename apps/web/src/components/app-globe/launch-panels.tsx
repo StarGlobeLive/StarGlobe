@@ -1,6 +1,6 @@
 "use client";
 
-import { countdownParts, formatWhen, groupByProvider, isUpcoming, missionShortName, pad2, starglobeTake, type LaunchDetail, type LaunchSummary } from "@starglobe/data";
+import { countdownParts, formatWhen, groupByProvider, isUpcoming, missionShortName, pad2, starglobeTake, type LaunchDetail, type LaunchSummary, t } from "@starglobe/data";
 import { ShareLaunchButton } from "./share-button";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
@@ -33,7 +33,7 @@ function Row({ launch, onOpen }: { launch: LaunchSummary; onOpen: (launch: Launc
 export function LaunchesPanel({ launches, now, onOpen }: { launches: LaunchSummary[]; now: number; onOpen: (launch: LaunchSummary) => void }) {
   const groups = useMemo(() => groupByProvider(launches, now), [launches, now]);
   const [open, setOpen] = useState<Record<string, boolean>>({ SpaceX: true });
-  if (!groups.length) return <p className="text-sm text-mist">No launches in the feed right now.</p>;
+  if (!groups.length) return <p className="text-sm text-mist">{t("No launches in the feed right now.")}</p>;
   return (
     <div className="grid gap-2" data-ui="launch-groups">
       {groups.map((group) => {
@@ -48,11 +48,11 @@ export function LaunchesPanel({ launches, now, onOpen }: { launches: LaunchSumma
             </button>
             {on ? (
               <div className="grid gap-1.5 px-2 pb-2">
-                {group.upcoming.length ? <div className="px-1 font-mono text-[10px] tracking-[0.2em] text-cyan/70">UPCOMING</div> : null}
+                {group.upcoming.length ? <div className="px-1 font-mono text-[10px] tracking-[0.2em] text-cyan/70">{t("UPCOMING")}</div> : null}
                 {group.upcoming.slice(0, 30).map((launch) => (
                   <Row key={launch.id} launch={launch} onOpen={onOpen} />
                 ))}
-                {group.recent.length ? <div className="px-1 pt-1 font-mono text-[10px] tracking-[0.2em] text-mist/70">RECENT</div> : null}
+                {group.recent.length ? <div className="px-1 pt-1 font-mono text-[10px] tracking-[0.2em] text-mist/70">{t("RECENT")}</div> : null}
                 {group.recent.slice(0, 12).map((launch) => (
                   <Row key={launch.id} launch={launch} onOpen={onOpen} />
                 ))}
@@ -62,7 +62,7 @@ export function LaunchesPanel({ launches, now, onOpen }: { launches: LaunchSumma
         );
       })}
       <Link href="/launches" className="py-2 text-center text-sm text-cyan">
-        SpaceX launch archive →
+        {t("SpaceX launch archive →")}
       </Link>
     </div>
   );
@@ -116,7 +116,7 @@ export function LaunchDetailView({
   return (
     <div className="grid gap-3" data-ui="launch-detail">
       <button type="button" onClick={onBack} className="justify-self-start text-sm text-cyan">
-        ← All launches
+        {t("← All launches")}
       </button>
       <div>
         <div className="font-mono text-[10px] tracking-[0.2em] text-mist">{launch.provider.toUpperCase()}</div>
@@ -127,21 +127,21 @@ export function LaunchDetailView({
         <div className="text-xs text-mist">NET {formatWhen(launch)}</div>
       </div>
       <div className="grid gap-1.5 rounded-2xl border border-cyan/15 bg-white/[0.03] p-3">
-        <Fact label="Status" value={launch.status.name} />
-        <Fact label="Rocket" value={launch.vehicle.fullName || launch.vehicle.name} />
-        <Fact label="Pad" value={launch.pad.name} />
-        <Fact label="Site" value={launch.pad.locationName} />
-        <Fact label="Orbit" value={launch.orbit} />
-        <Fact label="Type" value={launch.missionType} />
-        <Fact label="Customer" value={launch.customers.join(", ") || null} />
-        <Fact label="Payload" value={payloads || null} />
-        <Fact label="Booster" value={booster ? `${booster.serial}${booster.flightNumber ? ` · flight ${booster.flightNumber}` : ""}` : null} />
-        <Fact label="Landing" value={booster?.landing ? [booster.landing.type, booster.landing.location].filter(Boolean).join(" · ") || (booster.landing.attempt ? "Attempt" : "None") : null} />
+        <Fact label={t("Status")} value={launch.status.name} />
+        <Fact label={t("Rocket")} value={launch.vehicle.fullName || launch.vehicle.name} />
+        <Fact label={t("Pad")} value={launch.pad.name} />
+        <Fact label={t("Site")} value={launch.pad.locationName} />
+        <Fact label={t("Orbit")} value={launch.orbit} />
+        <Fact label={t("Type")} value={launch.missionType} />
+        <Fact label={t("Customer")} value={launch.customers.join(", ") || null} />
+        <Fact label={t("Payload")} value={payloads || null} />
+        <Fact label={t("Booster")} value={booster ? `${booster.serial}${booster.flightNumber ? ` · ${t("flight {n}", { n: booster.flightNumber })}` : ""}` : null} />
+        <Fact label={t("Landing")} value={booster?.landing ? [booster.landing.type, booster.landing.location].filter(Boolean).join(" · ") || (booster.landing.attempt ? t("Attempt") : t("None")) : null} />
       </div>
       {upcoming ? <NotifyButton launch={launch} /> : null}
       {upcoming ? <SightingCard launch={launch} onShow={onShow} /> : null}
       <div className="rounded-2xl border border-warm/40 bg-gradient-to-br from-warm/[0.08] to-transparent p-3" data-ui="starglobe-take">
-        <div className="font-mono text-[10px] tracking-[0.22em] text-warm">STARGLOBE TAKE</div>
+        <div className="font-mono text-[10px] tracking-[0.22em] text-warm">{t("STARGLOBE TAKE")}</div>
         <p className="mt-1 text-sm leading-relaxed text-white/90" suppressHydrationWarning>
           {take}
         </p>
@@ -149,22 +149,22 @@ export function LaunchDetailView({
       {launch.missionDescription ? <p className="text-sm leading-relaxed text-mist">{launch.missionDescription}</p> : null}
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => onShow(launch)} className="flex-1 rounded-full border border-cyan/60 px-3 py-2 text-sm text-cyan hover:bg-cyan/10">
-          Show on globe
+          {t("Show on globe")}
         </button>
         <ShareLaunchButton launch={launch} />
         {onPath ? (
           <button type="button" onClick={() => onPath(launch)} className="flex-1 rounded-full bg-cyan px-3 py-2 text-center text-sm font-medium text-ink">
-            {upcoming ? "Preview flight path" : "Watch replay"}
+            {upcoming ? t("Preview flight path") : t("Watch replay")}
           </button>
         ) : null}
         {spacex ? (
           <Link href={`/launches/${launch.slug}`} className="flex-1 rounded-full border border-cyan/40 px-3 py-2 text-center text-sm text-cyan">
-            Mission file
+            {t("Mission file")}
           </Link>
         ) : null}
         {webcast ? (
           <a href={webcast.url} target="_blank" rel="noreferrer" className="flex-1 rounded-full border border-warm/60 px-3 py-2 text-center text-sm text-warm">
-            Webcast
+            {t("Webcast")}
           </a>
         ) : null}
       </div>

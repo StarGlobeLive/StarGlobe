@@ -1,4 +1,4 @@
-import { formatWhen, groupByProvider, isUpcoming, missionShortName, starglobeTake, vehicleHue, type LaunchDetail, type LaunchSummary } from "@starglobe/data";
+import { formatWhen, groupByProvider, isUpcoming, missionShortName, starglobeTake, vehicleHue, type LaunchDetail, type LaunchSummary, t } from "@starglobe/data";
 import { useEffect, useMemo, useState } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { countdownText, hudStyles, useNow } from "./hud";
@@ -36,16 +36,16 @@ export function ProviderList({ launches, onOpen }: { launches: LaunchSummary[]; 
             </Pressable>
             {on ? (
               <View>
-                {group.upcoming.length ? <SectionLabel>Upcoming</SectionLabel> : null}
+                {group.upcoming.length ? <SectionLabel>{t("Upcoming")}</SectionLabel> : null}
                 {group.upcoming.length ? <Group>{group.upcoming.slice(0, 30).map((launch) => <LaunchRow key={launch.id} launch={launch} onOpen={onOpen} />)}</Group> : null}
-                {group.recent.length ? <SectionLabel>Recent</SectionLabel> : null}
+                {group.recent.length ? <SectionLabel>{t("Recent")}</SectionLabel> : null}
                 {group.recent.length ? <Group>{group.recent.slice(0, 12).map((launch) => <LaunchRow key={launch.id} launch={launch} onOpen={onOpen} />)}</Group> : null}
               </View>
             ) : null}
           </View>
         );
       })}
-      {!groups.length ? <Text style={T.sub}>No launches in the feed right now.</Text> : null}
+      {!groups.length ? <Text style={T.sub}>{t("No launches in the feed right now.")}</Text> : null}
     </ScrollView>
   );
 }
@@ -109,12 +109,12 @@ export function LaunchDetailPanel({
   const payloads = detail?.payloads?.map((item) => item.name).filter(Boolean).join(", ");
   const upcoming = isUpcoming(launch, now);
   const take = starglobeTake(launch, detail, now);
-  const landing = booster?.landing ? [booster.landing.type, booster.landing.location].filter(Boolean).join(" · ") || (booster.landing.attempt ? "Attempt" : "None") : null;
+  const landing = booster?.landing ? [booster.landing.type, booster.landing.location].filter(Boolean).join(" · ") || (booster.landing.attempt ? t("Attempt") : t("None")) : null;
   return (
     <ScrollView contentContainerStyle={hudStyles.list} showsVerticalScrollIndicator={false}>
       <Pressable onPress={() => { tap("light"); onBack(); }} hitSlop={10} style={styles.backRow}>
         <Icon name="chevron-back" size={18} color={C.cyan} />
-        <Text style={styles.back}>Launches</Text>
+        <Text style={styles.back}>{t("Launches")}</Text>
       </Pressable>
       <Text style={T.caption}>{launch.provider.toUpperCase()}</Text>
       <Text style={[T.title, vehicleHue(launch.vehicle.family) === "red" && { color: C.warm }]}>{launch.missionName || missionShortName(launch.name)}</Text>
@@ -123,32 +123,32 @@ export function LaunchDetailPanel({
       <View style={styles.actions}>
         <Pressable onPress={() => { tap("medium"); onWatch(launch); }} style={[styles.btn, styles.btnFill]}>
           <Icon name={upcoming ? "navigate" : "play"} size={15} color="#03060c" />
-          <Text style={[styles.btnText, { color: "#03060c" }]}>{upcoming ? "Preview flight path" : "Watch replay"}</Text>
+          <Text style={[styles.btnText, { color: "#03060c" }]}>{upcoming ? t("Preview flight path") : t("Watch replay")}</Text>
         </Pressable>
         <Pressable onPress={() => { tap("light"); onShow(launch); }} style={styles.btn}>
-          <Text style={styles.btnText}>Show on globe</Text>
+          <Text style={styles.btnText}>{t("Show on globe")}</Text>
         </Pressable>
-        <Pressable accessibilityLabel="Share launch" onPress={() => { tap("light"); void shareLaunch(launch); }} style={styles.btn}>
+        <Pressable accessibilityLabel={t("Share launch")} onPress={() => { tap("light"); void shareLaunch(launch); }} style={styles.btn}>
           <Icon name="share-outline" size={15} color={C.cyan} />
         </Pressable>
       </View>
       {upcoming ? <NotifyButton launch={launch} /> : null}
       {upcoming ? <SightingCard launch={launch} onShow={onShow} /> : null}
       <View style={styles.take}>
-        <Text style={styles.takeKicker}>STARGLOBE TAKE</Text>
+        <Text style={styles.takeKicker}>{t("STARGLOBE TAKE")}</Text>
         <Text style={styles.takeText}>{take}</Text>
       </View>
       <View style={[hudStyles.card, { marginTop: 8 }]}>
-        <Fact label="Status" value={launch.status.name} />
-        <Fact label="Rocket" value={launch.vehicle.fullName || launch.vehicle.name} />
-        <Fact label="Pad" value={launch.pad.name} />
-        <Fact label="Site" value={launch.pad.locationName} />
-        <Fact label="Orbit" value={launch.orbit} />
-        <Fact label="Type" value={launch.missionType} />
-        <Fact label="Customer" value={launch.customers.join(", ") || null} />
-        <Fact label="Payload" value={payloads || null} />
-        <Fact label="Booster" value={booster ? `${booster.serial}${booster.flightNumber ? ` · flight ${booster.flightNumber}` : ""}` : null} />
-        <Fact label="Landing" value={landing} />
+        <Fact label={t("Status")} value={launch.status.name} />
+        <Fact label={t("Rocket")} value={launch.vehicle.fullName || launch.vehicle.name} />
+        <Fact label={t("Pad")} value={launch.pad.name} />
+        <Fact label={t("Site")} value={launch.pad.locationName} />
+        <Fact label={t("Orbit")} value={launch.orbit} />
+        <Fact label={t("Type")} value={launch.missionType} />
+        <Fact label={t("Customer")} value={launch.customers.join(", ") || null} />
+        <Fact label={t("Payload")} value={payloads || null} />
+        <Fact label={t("Booster")} value={booster ? `${booster.serial}${booster.flightNumber ? ` · ${t("flight {n}", { n: booster.flightNumber })}` : ""}` : null} />
+        <Fact label={t("Landing")} value={landing} />
       </View>
       {launch.missionDescription ? <Text style={styles.desc}>{launch.missionDescription}</Text> : null}
       {webcast ? (

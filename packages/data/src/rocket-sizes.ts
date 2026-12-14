@@ -1,3 +1,4 @@
+import { uiLocale } from "./i18n";
 import type { HubLink } from "./starship-hub";
 
 /**
@@ -129,9 +130,9 @@ export function rocketCompareSvg(list: RocketSpec[] = rockets): string {
 }
 
 export function formatThrust(kn: number): string {
-  return kn >= 10000 ? (kn / 1000).toFixed(1) + " MN" : kn.toLocaleString("en-US") + " kN";
+  return kn >= 10000 ? (kn / 1000).toFixed(1) + " MN" : kn.toLocaleString(uiLocale()) + " kN";
 }
 
 export function formatTonnes(kg: number): string {
-  return (kg / 1000).toLocaleString("en-US", { maximumFractionDigits: 1 }) + " t";
+  return (kg / 1000).toLocaleString(uiLocale(), { maximumFractionDigits: 1 }) + " t";
 }

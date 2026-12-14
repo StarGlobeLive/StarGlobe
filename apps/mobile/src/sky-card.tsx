@@ -1,4 +1,4 @@
-import { ORBIT_INFO, SKY_ALERT_STATUS, SKY_CITIES, skyLinks, type LaunchSummary, type OrbitObjectId } from "@starglobe/data";
+import { ORBIT_INFO, SKY_ALERT_STATUS, SKY_CITIES, skyLinks, type LaunchSummary, type OrbitObjectId, t } from "@starglobe/data";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, Easing, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { ensurePermission, loadPrefs, notificationsSupported, reconcileReminders, savePrefs, type ReminderPrefs } from "./reminders";
@@ -32,7 +32,7 @@ export function SkyAlertsControls({ launches, links, compact }: { launches?: Lau
     if (next.allStarship && notificationsSupported()) {
       const allowed = await ensurePermission();
       if (!allowed) {
-        setNote("Notifications are off for StarGlobe. Enable them in system settings, then try again.");
+        setNote(t("Notifications are off for StarGlobe. Enable them in system settings, then try again."));
         return;
       }
     }
@@ -53,12 +53,12 @@ export function SkyAlertsControls({ launches, links, compact }: { launches?: Lau
   return (
     <View style={{ gap: 10 }}>
       {launches ? (
-        <Toggle label="Starship launch alerts" meta="T-1 h and T-10 min for every Starship with a precise NET" on={!!rem?.allStarship} onPress={toggleStarship} color={C.red} />
+        <Toggle label={t("Starship launch alerts")} meta={t("T-1 h and T-10 min for every Starship with a precise NET")} on={!!rem?.allStarship} onPress={toggleStarship} color={C.red} />
       ) : null}
-      <Toggle label="Local Starlink train pass alerts" meta={`Fresh satellite trains over ${sky.city}`} on={sky.starlink} onPress={() => { tap("select"); setSkyPrefs({ starlink: !sky.starlink }); }} color={C.cyan} />
-      <Toggle label="Bright ISS pass alerts" meta={`Bright evening/morning ISS passes over ${sky.city}`} on={sky.iss} onPress={() => { tap("select"); setSkyPrefs({ iss: !sky.iss }); }} color={C.cyan} />
+      <Toggle label={t("Local Starlink train pass alerts")} meta={t("Fresh satellite trains over {city}", { city: sky.city })} on={sky.starlink} onPress={() => { tap("select"); setSkyPrefs({ starlink: !sky.starlink }); }} color={C.cyan} />
+      <Toggle label={t("Bright ISS pass alerts")} meta={t("Bright evening/morning ISS passes over {city}", { city: sky.city })} on={sky.iss} onPress={() => { tap("select"); setSkyPrefs({ iss: !sky.iss }); }} color={C.cyan} />
       <View>
-        <Text style={s.label}>VIEWING LOCATION · {sky.city.toUpperCase()}</Text>
+        <Text style={s.label}>{t("VIEWING LOCATION · {city}", { city: sky.city.toUpperCase() })}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips} keyboardShouldPersistTaps="handled">
           {SKY_CITIES.map((city) => {
             const on = city.name === sky.city;
@@ -74,15 +74,15 @@ export function SkyAlertsControls({ launches, links, compact }: { launches?: Lau
             value={draft}
             onChangeText={setDraft}
             onSubmitEditing={commitCity}
-            placeholder="Any other city…"
+            placeholder={t("Any other city…")}
             placeholderTextColor="rgba(185,211,226,0.5)"
             returnKeyType="done"
             autoCorrect={false}
             style={s.input}
             maxLength={60}
           />
-          <Pressable accessibilityRole="button" accessibilityLabel="Use this city" onPress={commitCity} style={s.setBtn}>
-            <Text style={s.setText}>Set</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("Use this city")} onPress={commitCity} style={s.setBtn}>
+            <Text style={s.setText}>{t("Set")}</Text>
           </Pressable>
         </View>
       </View>
@@ -132,7 +132,7 @@ export function OrbitCard({ id, bottom, maxHeight, onClose }: { id: OrbitObjectI
             <Text style={s.kicker}>{info.kicker}</Text>
             <Text style={s.title}>{info.title}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => { tap("light"); onClose(); }} style={s.close} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("Close")} onPress={() => { tap("light"); onClose(); }} style={s.close} hitSlop={8}>
             <Icon name="close" size={24} color="#fff" />
           </Pressable>
         </View>
@@ -145,12 +145,12 @@ export function OrbitCard({ id, bottom, maxHeight, onClose }: { id: OrbitObjectI
               </View>
             ))}
           </View>
-          <Text style={s.section}>WHAT YOU'LL SEE</Text>
+          <Text style={s.section}>{t("WHAT YOU'LL SEE")}</Text>
           <Text style={s.body}>{info.looks}</Text>
-          <Text style={s.section}>BEST TIME TO LOOK</Text>
+          <Text style={s.section}>{t("BEST TIME TO LOOK")}</Text>
           <Text style={s.body}>{info.bestTime}</Text>
           <Text style={s.honest}>{info.note}</Text>
-          <Text style={[s.section, { marginBottom: 8 }]}>LOCAL PASS ALERTS</Text>
+          <Text style={[s.section, { marginBottom: 8 }]}>{t("LOCAL PASS ALERTS")}</Text>
           <SkyAlertsControls links={id} />
         </ScrollView>
       </Glass>

@@ -1,6 +1,6 @@
 "use client";
 
-import { ORBIT_INFO, SKY_ALERT_STATUS, SKY_CITIES, skyLinks, type OrbitObjectId } from "@starglobe/data";
+import { ORBIT_INFO, SKY_ALERT_STATUS, SKY_CITIES, skyLinks, type OrbitObjectId, t } from "@starglobe/data";
 import { useState, useSyncExternalStore } from "react";
 import { getServerSkyPrefs, getSkyPrefs, setSkyPrefs, subscribeSkyPrefs } from "./sky-alerts";
 
@@ -16,10 +16,10 @@ export function SkyAlertsControls({ links, compact }: { links?: OrbitObjectId; c
   };
   return (
     <div className="grid gap-2.5" data-ui="sky-alerts">
-      <Toggle label="Local Starlink train pass alerts" meta={`Fresh satellite trains over ${sky.city}`} on={sky.starlink} onClick={() => setSkyPrefs({ starlink: !sky.starlink })} />
-      <Toggle label="Bright ISS pass alerts" meta={`Bright evening/morning ISS passes over ${sky.city}`} on={sky.iss} onClick={() => setSkyPrefs({ iss: !sky.iss })} />
+      <Toggle label={t("Local Starlink train pass alerts")} meta={t("Fresh satellite trains over {city}", { city: sky.city })} on={sky.starlink} onClick={() => setSkyPrefs({ starlink: !sky.starlink })} />
+      <Toggle label={t("Bright ISS pass alerts")} meta={t("Bright evening/morning ISS passes over {city}", { city: sky.city })} on={sky.iss} onClick={() => setSkyPrefs({ iss: !sky.iss })} />
       <div>
-        <div className="mb-1.5 font-mono text-[9px] font-bold tracking-[0.16em] text-mist/70">VIEWING LOCATION · {sky.city.toUpperCase()}</div>
+        <div className="mb-1.5 font-mono text-[9px] font-bold tracking-[0.16em] text-mist/70">{t("VIEWING LOCATION · {city}", { city: sky.city.toUpperCase() })}</div>
         <div className="flex gap-1.5 overflow-x-auto pb-1">
           {SKY_CITIES.map((city) => {
             const on = city.name === sky.city;
@@ -47,12 +47,12 @@ export function SkyAlertsControls({ links, compact }: { links?: OrbitObjectId; c
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             maxLength={60}
-            placeholder="Any other city…"
-            aria-label="Viewing city"
+            placeholder={t("Any other city…")}
+            aria-label={t("Viewing city")}
             className="h-10 min-w-0 flex-1 rounded-xl border border-cyan/20 bg-white/[0.07] px-3 text-sm text-white placeholder:text-mist/50"
           />
           <button type="submit" className="h-10 rounded-xl border border-cyan/50 bg-cyan/15 px-4 text-sm font-bold text-cyan hover:bg-cyan/25">
-            Set
+            {t("Set")}
           </button>
         </form>
       </div>
@@ -101,7 +101,7 @@ export function OrbitCard({ id, onClose }: { id: OrbitObjectId; onClose: () => v
           <div className="font-mono text-[10px] font-bold tracking-[0.2em] text-cyan">{info.kicker}</div>
           <div className="text-lg font-semibold leading-snug text-white">{info.title}</div>
         </div>
-        <button type="button" onClick={onClose} aria-label="Close" className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white/10 text-lg text-white hover:bg-white/20">
+        <button type="button" onClick={onClose} aria-label={t("Close")} className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white/10 text-lg text-white hover:bg-white/20">
           ✕
         </button>
       </div>
@@ -114,12 +114,12 @@ export function OrbitCard({ id, onClose }: { id: OrbitObjectId; onClose: () => v
             </div>
           ))}
         </dl>
-        <div className="mt-3 font-mono text-[10px] font-bold tracking-[0.2em] text-cyan">WHAT YOU&apos;LL SEE</div>
+        <div className="mt-3 font-mono text-[10px] font-bold tracking-[0.2em] text-cyan">{t("WHAT YOU'LL SEE")}</div>
         <p className="mt-1 text-sm leading-relaxed text-white/85">{info.looks}</p>
-        <div className="mt-3 font-mono text-[10px] font-bold tracking-[0.2em] text-cyan">BEST TIME TO LOOK</div>
+        <div className="mt-3 font-mono text-[10px] font-bold tracking-[0.2em] text-cyan">{t("BEST TIME TO LOOK")}</div>
         <p className="mt-1 text-sm leading-relaxed text-white/85">{info.bestTime}</p>
         <p className="mt-2 text-xs italic leading-relaxed text-mist">{info.note}</p>
-        <div className="mb-2 mt-3 font-mono text-[10px] font-bold tracking-[0.2em] text-cyan">LOCAL PASS ALERTS</div>
+        <div className="mb-2 mt-3 font-mono text-[10px] font-bold tracking-[0.2em] text-cyan">{t("LOCAL PASS ALERTS")}</div>
         <SkyAlertsControls links={id} />
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { haversineKm } from "./math";
 import type { TrackPoint } from "./types";
+import { t } from "./i18n";
 
 export type VisibilityLevel = "likely" | "possible" | "unlikely";
 
@@ -34,8 +35,8 @@ export function assessVisibility(lat: number, lon: number, track: TrackPoint[]):
       minDistanceKm: 0,
       ascentDistanceKm: 0,
       horizonKm: 0,
-      headline: "No track to compare",
-      detail: "This launch does not have an approximate ground track yet.",
+      headline: t("No track to compare"),
+      detail: t("This launch does not have an approximate ground track yet."),
     };
   }
   const horizon = horizonKm(bestAlt);
@@ -45,17 +46,17 @@ export function assessVisibility(lat: number, lon: number, track: TrackPoint[]):
 
   const headline =
     level === "likely"
-      ? "Likely visible from where you are"
+      ? t("Likely visible from where you are")
       : level === "possible"
-        ? "Possibly visible if the sky is clear"
-        : "Unlikely to be visible from where you are";
+        ? t("Possibly visible if the sky is clear")
+        : t("Unlikely to be visible from where you are");
 
   const detail =
     level === "likely"
-      ? `The approximate ascent passes about ${Math.round(ascentDistanceKm)} km from you. Plumes and the first-stage burn are often seen inside a few hundred kilometres.`
+      ? t("The approximate ascent passes about {km} km from you. Plumes and the first-stage burn are often seen inside a few hundred kilometres.", { km: Math.round(ascentDistanceKm) })
       : level === "possible"
-        ? `The closest point on the approximate track is ${Math.round(minDistanceKm)} km away. At ${Math.round(bestAlt)} km altitude the geometric horizon is about ${Math.round(horizon)} km, so a bright upper stage could clear your local horizon.`
-        : `The approximate track stays about ${Math.round(minDistanceKm)} km away, beyond the roughly ${Math.round(horizon)} km horizon of this altitude.`;
+        ? t("The closest point on the approximate track is {km} km away. At {alt} km altitude the geometric horizon is about {horizon} km, so a bright upper stage could clear your local horizon.", { km: Math.round(minDistanceKm), alt: Math.round(bestAlt), horizon: Math.round(horizon) })
+        : t("The approximate track stays about {km} km away, beyond the roughly {horizon} km horizon of this altitude.", { km: Math.round(minDistanceKm), horizon: Math.round(horizon) });
 
   return { level, minDistanceKm, ascentDistanceKm, horizonKm: horizon, headline, detail };
 }

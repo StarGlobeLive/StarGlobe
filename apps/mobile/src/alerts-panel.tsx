@@ -1,4 +1,4 @@
-import { ALERT_OFFSETS, LAUNCH_DAY_TEXT, alertsSuggested, formatWhen, isUpcoming, missionShortName, vehicleHue, type LaunchSummary } from "@starglobe/data";
+import { ALERT_OFFSETS, LANGS, LAUNCH_DAY_TEXT, alertsSuggested, formatWhen, isUpcoming, missionShortName, vehicleHue, type LaunchSummary, t } from "@starglobe/data";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import {
@@ -16,11 +16,13 @@ import {
 } from "./reminders";
 import { SkyAlertsControls } from "./sky-card";
 import { publishPrefs } from "./launch-day";
+import { chooseLang, getLangChoice, type LangChoice } from "./i18n";
 
 export function AlertsPanel({ launches }: { launches: LaunchSummary[] }) {
   const [prefs, setPrefs] = useState<ReminderPrefs>(emptyPrefs);
   const [ready, setReady] = useState(false);
-  const [status, setStatus] = useState("Local reminders stay on this phone. Nothing is sent to a server.");
+  const [langChoice, setLangChoice] = useState<LangChoice>(getLangChoice);
+  const [status, setStatus] = useState(t("Local reminders stay on this phone. Nothing is sent to a server."));
   const shown = useMemo(
     () =>
       launches
@@ -59,7 +61,7 @@ export function AlertsPanel({ launches }: { launches: LaunchSummary[] }) {
     if (turningOn && notificationsSupported()) {
       const allowed = await ensurePermission();
       if (!allowed) {
-        setStatus("Notifications are off for StarGlobe. Enable them in system settings, then try the switch again.");
+        setStatus(t("Notifications are off for StarGlobe. Enable them in system settings, then try the switch again."));
         return;
       }
     }
@@ -70,25 +72,39 @@ export function AlertsPanel({ launches }: { launches: LaunchSummary[] }) {
 
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.list}>
-      <Text style={styles.kicker}>LOCAL ONLY</Text>
-      <Text style={styles.lead}>{LAUNCH_DAY_TEXT.offsetsLine}. Scheduled on this device: no account and no push server.</Text>
+      <Text style={styles.kicker}>{t("LOCAL ONLY")}</Text>
+      <Text style={styles.lead}>{t("{offsets}. Scheduled on this device: no account and no push server.", { offsets: t(LAUNCH_DAY_TEXT.offsetsLine) })}</Text>
       <View style={styles.starship}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.starshipTitle}>All Starship launches</Text>
-          <Text style={styles.meta}>Every upcoming Starship with a precise NET gets both reminders. Turn a single flight off below.</Text>
+          <Text style={styles.starshipTitle}>{t("All Starship launches")}</Text>
+          <Text style={styles.meta}>{t("Every upcoming Starship with a precise NET gets both reminders. Turn a single flight off below.")}</Text>
         </View>
         <Switch
           on={prefs.allStarship}
-          label="All Starship launches"
+          label={t("All Starship launches")}
           onPress={() => commit({ ...prefs, allStarship: !prefs.allStarship })}
         />
       </View>
       <Text style={styles.status}>{status}</Text>
-      <Text style={[styles.kicker, { marginTop: 10 }]}>SKY WATCHING · STARLINK & ISS</Text>
+      <Text style={[styles.kicker, { marginTop: 10 }]}>{t("SKY WATCHING · STARLINK & ISS")}</Text>
       <View style={styles.card}>
         <SkyAlertsControls links="starlink" />
       </View>
-      <Text style={[styles.kicker, { marginTop: 10 }]}>UPCOMING LAUNCHES</Text>
+      <Text style={[styles.kicker, { marginTop: 10 }]}>{t("LANGUAGE")}</Text>
+      <View style={styles.pills}>
+        {[{ id: "auto" as LangChoice, label: t("Automatic (device)") }, ...LANGS].map((option) => (
+          <Pill
+            key={option.id}
+            label={option.label}
+            on={langChoice === option.id}
+            onPress={() => {
+              setLangChoice(option.id);
+              chooseLang(option.id);
+            }}
+          />
+        ))}
+      </View>
+      <Text style={[styles.kicker, { marginTop: 10 }]}>{t("UPCOMING LAUNCHES")}</Text>
       {shown.map((launch) => {
         const flags = effectiveReminder(prefs, launch);
         const precise = canRemind(launch);
@@ -107,7 +123,7 @@ export function AlertsPanel({ launches }: { launches: LaunchSummary[] }) {
                 ))}
               </View>
             ) : (
-              <Text style={styles.meta}>{LAUNCH_DAY_TEXT.needPrecise}</Text>
+              <Text style={styles.meta}>{t(LAUNCH_DAY_TEXT.needPrecise)}</Text>
             )}
           </View>
         );

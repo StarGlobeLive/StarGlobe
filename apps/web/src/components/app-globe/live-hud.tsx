@@ -1,6 +1,6 @@
 "use client";
 
-import { SIM_START_SEC, formatLiveClock, liveMilestoneAt, liveMilestones, missionShortName, simRate, replayProfileFor, type LaunchSummary } from "@starglobe/data";
+import { SIM_START_SEC, formatLiveClock, liveMilestoneAt, liveMilestones, missionShortName, simRate, replayProfileFor, type LaunchSummary, t as tx, uiLocale } from "@starglobe/data";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { armLive, getReplaySnapshot, replayClock, stopReplay, subscribeReplay, tickLiveFallback, type ReplaySpeed } from "./replay-clock";
 
@@ -123,15 +123,15 @@ export function LiveHud({ launch, sim, onClose }: { launch: LaunchSummary; sim: 
           <div className="min-w-0 flex-1">
             <div className={`font-mono text-[10px] tracking-[0.2em] ${red ? "text-warm" : "text-cyan"}`}>{sim ? "SIMULATED LIVE LAUNCH" : "LIVE LAUNCH MODE"}</div>
             <div className="text-sm tabular-nums text-white/90">
-              {counting ? "On the pad" : `${snap.altKm.toFixed(0)} km · ${Math.round(snap.speedKmh).toLocaleString("en-US")} km/h`}
+              {counting ? "On the pad" : `${snap.altKm.toFixed(0)} km · ${Math.round(snap.speedKmh).toLocaleString(uiLocale())} km/h`}
             </div>
           </div>
           {webcast ? (
             <a href={webcast} target="_blank" rel="noreferrer" className="rounded-full bg-flare/85 px-3 py-2 text-xs font-bold text-white hover:bg-flare">
-              ▶ Watch live
+              {tx("▶ Watch live")}
             </a>
           ) : null}
-          <button type="button" onClick={onClose} aria-label="Exit live launch mode" className="grid h-12 w-12 place-items-center rounded-full bg-white/10 text-lg text-white hover:bg-white/20">
+          <button type="button" onClick={onClose} aria-label={tx("Exit live launch mode")} className="grid h-12 w-12 place-items-center rounded-full bg-white/10 text-lg text-white hover:bg-white/20">
             ✕
           </button>
         </div>
@@ -161,13 +161,13 @@ export function LiveHud({ launch, sim, onClose }: { launch: LaunchSummary; sim: 
                 </button>
               );
             })}
-            <button type="button" onClick={() => armLive(profile, { sim: true, netMs: 0, startSec: SIM_START_SEC })} className="rounded-full px-2.5 py-1 text-xs text-mist hover:text-white" aria-label="Restart simulation">
+            <button type="button" onClick={() => armLive(profile, { sim: true, netMs: 0, startSec: SIM_START_SEC })} className="rounded-full px-2.5 py-1 text-xs text-mist hover:text-white" aria-label={tx("Restart simulation")}>
               ↻
             </button>
           </div>
         ) : null}
         <p className="mt-1.5 text-[10px] text-mist/70">
-          {sim ? "Demo flight · illustrative timeline" : "Synced to the scheduled T-0 · illustrative trajectory"} · Esc or tap the globe to exit
+          {sim ? tx("Demo flight · illustrative timeline") : tx("Synced to the scheduled T-0 · illustrative trajectory")} · {tx("Esc or tap the globe to exit")}
         </p>
       </div>
     </>

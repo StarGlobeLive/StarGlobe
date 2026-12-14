@@ -6,8 +6,7 @@ import {
   missionShortName,
   simRate,
   replayProfileFor,
-  type LaunchSummary,
-} from "@starglobe/data";
+  type LaunchSummary, t as tx, uiLocale } from "@starglobe/data";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, Easing, Linking, PanResponder, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { armLive, getReplaySnapshot, replayClock, stopReplay, subscribeReplay, tickLiveFallback, type ReplaySpeed } from "./globe/replay-clock";
@@ -183,13 +182,13 @@ export function LiveHud({
               <View style={{ flex: 1 }}>
                 <Text style={[s.kicker, { color: accent }]}>{sim ? "SIMULATED LIVE LAUNCH" : "LIVE LAUNCH MODE"}</Text>
                 <Text style={s.meta}>
-                  {counting ? "On the pad" : `${snap.altKm.toFixed(0)} km · ${Math.round(snap.speedKmh).toLocaleString("en-US")} km/h`}
+                  {counting ? "On the pad" : `${snap.altKm.toFixed(0)} km · ${Math.round(snap.speedKmh).toLocaleString(uiLocale())} km/h`}
                 </Text>
               </View>
               {webcast ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Watch the live webcast"
+                  accessibilityLabel={tx("Watch the live webcast")}
                   onPress={() => {
                     tap("medium");
                     Linking.openURL(webcast).catch(() => undefined);
@@ -197,10 +196,10 @@ export function LiveHud({
                   style={s.watch}
                 >
                   <Icon name="logo-youtube" size={16} color="#fff" />
-                  <Text style={s.watchText}>Watch live</Text>
+                  <Text style={s.watchText}>{tx("Watch live")}</Text>
                 </Pressable>
               ) : null}
-              <Pressable accessibilityRole="button" accessibilityLabel="Exit live launch mode" onPress={() => { tap("medium"); onClose(); }} style={s.close} hitSlop={10}>
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("Exit live launch mode")} onPress={() => { tap("medium"); onClose(); }} style={s.close} hitSlop={10}>
                 <Icon name="close" size={24} color="#ffffff" />
               </Pressable>
             </View>
@@ -232,7 +231,7 @@ export function LiveHud({
                 );
               })}
               <Pressable
-                accessibilityLabel="Restart simulation"
+                accessibilityLabel={tx("Restart simulation")}
                 onPress={() => {
                   tap("light");
                   armLive(profile, { sim: true, netMs: 0, startSec: SIM_START_SEC });
@@ -244,7 +243,7 @@ export function LiveHud({
             </View>
           ) : null}
           <Text style={s.fine}>
-            {sim ? "Demo flight · illustrative timeline" : "Synced to the scheduled T-0 · illustrative trajectory"} · swipe down or tap the globe to exit
+            {sim ? tx("Demo flight · illustrative timeline") : tx("Synced to the scheduled T-0 · illustrative trajectory")} · {tx("swipe down or tap the globe to exit")}
           </Text>
         </Glass>
       </Animated.View>
