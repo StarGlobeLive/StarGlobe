@@ -4,6 +4,8 @@ import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-na
 import { countdownText, hudStyles, useNow } from "./hud";
 import { C, Group, Icon, Row, SectionLabel, T, tap } from "./ui";
 import { shareLaunch } from "./share";
+import { NotifyButton } from "./launch-day";
+import { SightingCard } from "./sighting-card";
 
 /** Upcoming and recent launches grouped by launch provider; collapsible, SpaceX first and open. */
 export function ProviderList({ launches, onOpen }: { launches: LaunchSummary[]; onOpen: (launch: LaunchSummary) => void }) {
@@ -130,6 +132,8 @@ export function LaunchDetailPanel({
           <Icon name="share-outline" size={15} color={C.cyan} />
         </Pressable>
       </View>
+      {upcoming ? <NotifyButton launch={launch} /> : null}
+      {upcoming ? <SightingCard launch={launch} onShow={onShow} /> : null}
       <View style={styles.take}>
         <Text style={styles.takeKicker}>STARGLOBE TAKE</Text>
         <Text style={styles.takeText}>{take}</Text>

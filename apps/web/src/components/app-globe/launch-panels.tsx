@@ -4,6 +4,8 @@ import { countdownParts, formatWhen, groupByProvider, isUpcoming, missionShortNa
 import { ShareLaunchButton } from "./share-button";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { NotifyButton } from "./launch-day";
+import { SightingCard } from "./sighting-card";
 
 function countdownText(launch: LaunchSummary, now: number) {
   if (!now) return formatWhen(launch);
@@ -136,6 +138,8 @@ export function LaunchDetailView({
         <Fact label="Booster" value={booster ? `${booster.serial}${booster.flightNumber ? ` · flight ${booster.flightNumber}` : ""}` : null} />
         <Fact label="Landing" value={booster?.landing ? [booster.landing.type, booster.landing.location].filter(Boolean).join(" · ") || (booster.landing.attempt ? "Attempt" : "None") : null} />
       </div>
+      {upcoming ? <NotifyButton launch={launch} /> : null}
+      {upcoming ? <SightingCard launch={launch} onShow={onShow} /> : null}
       <div className="rounded-2xl border border-warm/40 bg-gradient-to-br from-warm/[0.08] to-transparent p-3" data-ui="starglobe-take">
         <div className="font-mono text-[10px] tracking-[0.22em] text-warm">STARGLOBE TAKE</div>
         <p className="mt-1 text-sm leading-relaxed text-white/90" suppressHydrationWarning>

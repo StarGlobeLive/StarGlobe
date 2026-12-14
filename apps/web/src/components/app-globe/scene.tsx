@@ -16,7 +16,7 @@ import {
 } from "@starglobe/data";
 import { publishReplay, replayClock } from "./replay-clock";
 import { GeoLabels } from "./glyph-labels";
-import { baseScreen, getGlobePrefs, getOrbitPick, orbitScreen, type GlobeMode } from "./globe-prefs";
+import { baseScreen, getGlobePrefs, getOrbitPick, observerPoint, orbitScreen, type GlobeMode } from "./globe-prefs";
 import { moonDir, sunDir, updateSun } from "./sun";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type MutableRefObject, type RefObject } from "react";
@@ -1488,6 +1488,44 @@ function BaseMarkers({ spin }: { spin: MutableRefObject<Spin> }) {
   );
 }
 
+/** "Can I see it?" spot: a green dot with a slow pulsing ring, sized like the other markers. */
+function ObserverMarker({ spin }: { spin: MutableRefObject<Spin> }) {
+  const group = useRef<THREE.Group>(null);
+  const ring = useRef<THREE.Mesh>(null);
+  const [dot, halo] = useMemo(
+    () => [
+      new THREE.MeshBasicMaterial({ color: "#9dffb8", transparent: true, depthWrite: false, toneMapped: false }),
+      new THREE.MeshBasicMaterial({ color: "#9dffb8", transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
+    ],
+    [],
+  );
+  useFrame(({ clock }) => {
+    const g = group.current;
+    if (!g) return;
+    g.visible = observerPoint.on;
+    if (!observerPoint.on) return;
+    const v = latLonToVec(observerPoint.lat, observerPoint.lon, 1.002);
+    g.position.set(v.x, v.y, v.z);
+    g.lookAt(v.x * 2, v.y * 2, v.z * 2);
+    const state = spin.current;
+    const scale = Math.max(0.55, Math.min(1.9, state.dist / Math.max(1, state.baseDist || 3.5))) * nearScale(state.dist);
+    g.scale.setScalar(scale * 0.012);
+    const phase = (clock.elapsedTime * 0.6) % 1;
+    if (ring.current) ring.current.scale.setScalar(1 + phase * 2.2);
+    halo.opacity = 0.6 * (1 - phase);
+  });
+  return (
+    <group ref={group} renderOrder={6}>
+      <mesh material={dot}>
+        <circleGeometry args={[0.8, 20]} />
+      </mesh>
+      <mesh ref={ring} material={halo}>
+        <ringGeometry args={[1, 1.25, 32]} />
+      </mesh>
+    </group>
+  );
+}
+
 export function GlobeScene({
   launches,
   selectedId,
@@ -1541,6 +1579,7 @@ export function GlobeScene({
       <Markers launches={launches} spin={spin} />
       <LiveSites sites={sites} spin={spin} />
       <BaseMarkers spin={spin} />
+      <ObserverMarker spin={spin} />
       <Orbits />
       {tracks.map((track) => (
         <Trail key={track.id} points={track.points} color={track.color} animate={!reduce && track.id === (selectedId ?? tracks[0]?.id)} />

@@ -99,3 +99,14 @@ export function hitOrbit(x: number, y: number, radius = 34): OrbitPick | null {
   });
   return best;
 }
+
+/** The user's sky-planner spot ("Can I see it?"), drawn on the globe as a small green marker. */
+export const observerPoint = { on: false, lat: 0, lon: 0 };
+export function setObserver(lat: number, lon: number) {
+  observerPoint.on = true;
+  observerPoint.lat = lat;
+  observerPoint.lon = lon;
+}
+export function clearObserver() {
+  observerPoint.on = false;
+}

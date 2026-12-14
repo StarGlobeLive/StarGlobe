@@ -8,6 +8,7 @@ import { ShareLaunchButton } from "./share-button";
 import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./hub-panels";
 import { LaunchDetailView, LaunchesPanel } from "./launch-panels";
 import { LiveHud } from "./live-hud";
+import { LaunchDayBanner, NotifyButton } from "./launch-day";
 import { BaseCard } from "./base-card";
 import { getGlobePrefs, getOrbitPick, setOrbitPick, setSelectedBase, subscribeGlobePrefs, subscribeOrbitPick } from "./globe-prefs";
 import { OrbitCard } from "./sky-card";
@@ -358,6 +359,15 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
         STARGLOBE
       </Link>
       {live ? <LiveHud launch={live.launch} sim={live.sim} onClose={stopLive} /> : <CountdownPill launch={nextLaunch} onOpen={() => setTab("next")} />}
+      {live ? null : (
+        <LaunchDayBanner
+          launches={world.length ? world : launches}
+          onOpen={(launch) => {
+            setDetail(launch);
+            setTab("launches");
+          }}
+        />
+      )}
       {orbitPick && !live && !preview && !tab ? <OrbitCard id={orbitPick} onClose={() => setOrbitPick(null)} /> : null}
       {globePrefs.mode === "bases" && !live && !preview && !tab && !orbitPick ? <BaseCard baseId={globePrefs.base} /> : null}
       {preview && !tab && !live ? <PreviewHud launch={preview} onClose={stopPath} /> : null}
@@ -398,6 +408,7 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
                   </button>
                   <ShareLaunchButton launch={nextLaunch} />
                 </div>
+                <NotifyButton launch={nextLaunch} />
                 <button
                   type="button"
                   onClick={() => startLive(nextLaunch, true)}

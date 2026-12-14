@@ -1,4 +1,6 @@
 import { countdownParts, formatWhen, missionShortName, pad2, starglobeTake, tickerInfo, vehicleHue, type LaunchSummary } from "@starglobe/data";
+import { NotifyButton } from "./launch-day";
+import { SightingCard } from "./sighting-card";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Easing, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { C, Glass, Group, Icon, Row, T, tap } from "./ui";
@@ -297,6 +299,7 @@ export function NextPanel({ launch, onWatch, onShow, onSimulate }: { launch: Lau
           <Icon name="share-outline" size={16} color={C.cyan} />
         </Pressable>
       </View>
+      <NotifyButton launch={launch} />
       {onSimulate ? (
         <Pressable
           accessibilityRole="button"
@@ -312,6 +315,7 @@ export function NextPanel({ launch, onWatch, onShow, onSimulate }: { launch: Lau
         <Row title="Rocket" subtitle={launch.vehicle.fullName || launch.vehicle.name} chevron={false} />
         <Row title="Status" subtitle={launch.status.name} chevron={false} />
       </Group>
+      <SightingCard launch={launch} onShow={() => onShow()} />
       <Text style={styles.takeKicker}>STARGLOBE TAKE</Text>
       <Text style={T.body}>{starglobeTake(launch, null, now)}</Text>
       <Text style={[T.caption, { marginTop: 14 }]}>The preview draws the planned path (approximate) from the pad, with landing zones. Unofficial fan project, not affiliated with SpaceX.</Text>
