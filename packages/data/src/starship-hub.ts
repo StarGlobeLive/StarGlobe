@@ -1,4 +1,5 @@
 import hub from "../snapshot/starship-hub.json";
+import { reconcileStarshipStatus } from "./flight-log";
 
 /** Photo with its free licence (Wikimedia Commons). `src`/`thumb` are paths on the StarGlobe website. */
 export interface HubImage {
@@ -54,7 +55,16 @@ export interface StarshipHub {
   imageCount: number;
 }
 
-export const starshipHub = hub as StarshipHub;
+const rawHub = hub as StarshipHub;
+/** Hub outcomes follow the flight log's per-stage verdict (e.g. Flight 2 is a failure, not "partial"). */
+export const starshipHub: StarshipHub = {
+  ...rawHub,
+  flights: rawHub.flights.map((flight) => {
+    const fixed = reconcileStarshipStatus(flight.flightNumber, { abbrev: flight.status, name: flight.status });
+    if (fixed.abbrev === flight.status) return flight;
+    return { ...flight, status: fixed.abbrev, outcome: fixed.abbrev === "Failure" ? "failure" : flight.outcome };
+  }),
+};
 
 export function hubScore(flights: HubFlight[] = starshipHub.flights) {
   const score = { flights: flights.length, success: 0, partial: 0, failure: 0 };

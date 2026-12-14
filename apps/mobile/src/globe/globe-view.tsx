@@ -9,6 +9,14 @@ import { FallbackGlobe } from "./fallback-globe";
 import { BASE_PITCH, GlobeScene, MIN_DIST, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
 import { TILE_CREDIT, getTileCredit, subscribeTileCredit } from "./tiles";
 
+// Device RAM for the texture tier (expo-device ships in Expo Go); ignored if the module is unavailable.
+try {
+  const Device = require("expo-device") as { totalMemory: number | null };
+  if (Device.totalMemory) (globalThis as { __starglobeMemGB?: number }).__starglobeMemGB = Device.totalMemory / 1073741824;
+} catch {
+  // keep defaults
+}
+
 class GlobeBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
   state = { failed: false };
 

@@ -14,13 +14,19 @@ import { tileFragment, tileVertex } from "./shaders";
 export const TILE_CREDIT = "EOxCloudless 2024 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2024)";
 const tileUrl = (z: number, x: number, y: number) => "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/" + z + "/" + y + "/" + x + ".jpg";
 const MAX_Z = 15;
-const MAX_CACHE = 90;
+const MAX_CACHE = 72;
+/** A tile request that has not answered after this long is dropped and retried later (keeps the queue moving). */
+const LOAD_TIMEOUT = 15000;
 const MAX_LOADS = 6;
 /** Camera altitude (Earth radii) where imagery starts to fade in (~700 km) and is fully opaque (~320 km). */
 const ALT_ON = 0.11;
 const ALT_FULL = 0.05;
 const RADIUS = 1.00003;
 const DEG = 180 / Math.PI;
+
+/** Point on the surface under the view centre and the camera's distance to it (written by the camera rig each frame). */
+export const viewCenter = new THREE.Vector3(0, 0, 1);
+export const viewState = { alt: 10 };
 
 let creditOn = false;
 const creditListeners = new Set<() => void>();
@@ -39,7 +45,7 @@ export function getTileCredit() {
   return creditOn;
 }
 
-type Entry = { key: string; z: number; mesh: THREE.Mesh; texture: THREE.Texture | null; state: "idle" | "loading" | "ready" | "failed"; used: number; retryAt: number };
+type Entry = { key: string; z: number; mesh: THREE.Mesh; texture: THREE.Texture | null; state: "idle" | "loading" | "ready" | "failed"; used: number; retryAt: number; token: number; started: number };
 
 function mercLat(yy: number, n: number) {
   return Math.atan(Math.sinh(Math.PI * (1 - (2 * yy) / n))) * DEG;
@@ -112,10 +118,17 @@ export function SatelliteTiles({ uniforms }: { uniforms: Record<string, THREE.IU
 
   const load = (entry: Entry, z: number, x: number, y: number) => {
     entry.state = "loading";
+    entry.started = Date.now();
+    const token = (entry.token += 1);
     loads.current += 1;
     new THREE.TextureLoader().load(
       tileUrl(z, x, y),
       (texture) => {
+        // A timed-out or evicted request already gave its slot back.
+        if (token !== entry.token || entry.state !== "loading") {
+          texture.dispose();
+          return;
+        }
         loads.current -= 1;
         if (!cache.current.has(entry.key)) {
           texture.dispose();
@@ -132,6 +145,7 @@ export function SatelliteTiles({ uniforms }: { uniforms: Record<string, THREE.IU
       },
       undefined,
       () => {
+        if (token !== entry.token || entry.state !== "loading") return;
         loads.current -= 1;
         entry.state = "failed";
         entry.retryAt = Date.now() + 30000;
@@ -141,8 +155,7 @@ export function SatelliteTiles({ uniforms }: { uniforms: Record<string, THREE.IU
 
   useFrame((_, delta) => {
     const cam = camera as THREE.PerspectiveCamera;
-    const dist = cam.position.length();
-    const alt = dist - 1;
+    const alt = viewState.alt;
     const t = Math.min(1, Math.max(0, (ALT_ON - alt) / (ALT_ON - ALT_FULL)));
     // Imagery belongs to the realistic and launch-sites looks; holographic mode never streams tiles.
     const mode = uniforms.uMode!.value as THREE.Vector3;
@@ -158,7 +171,16 @@ export function SatelliteTiles({ uniforms }: { uniforms: Record<string, THREE.IU
       setCredit(false);
       return;
     }
-    const dir = cam.position.clone().divideScalar(dist);
+    const now = Date.now();
+    map.forEach((entry) => {
+      if (entry.state === "loading" && now - entry.started > LOAD_TIMEOUT) {
+        entry.token += 1;
+        entry.state = "failed";
+        entry.retryAt = now + 10000;
+        loads.current = Math.max(0, loads.current - 1);
+      }
+    });
+    const dir = viewCenter;
     shared.uCenter.value.copy(dir);
     const lat = Math.asin(Math.max(-1, Math.min(1, dir.y))) * DEG;
     const lon = ((((Math.atan2(dir.z, -dir.x) * DEG - 180) % 360) + 540) % 360) - 180;
@@ -189,7 +211,6 @@ export function SatelliteTiles({ uniforms }: { uniforms: Record<string, THREE.IU
     addLevel(z, k, true);
     // Feather the patch edge inside the coarse level's guaranteed coverage (one coarse tile from the centre).
     shared.uRadius.value = ((2 * Math.PI * coslat) / 2 ** zc) * 1.0;
-    const now = Date.now();
     const keep = new Set<string>();
     let shown = 0;
     for (const want of wanted) keep.add(want.key);
@@ -211,7 +232,7 @@ export function SatelliteTiles({ uniforms }: { uniforms: Record<string, THREE.IU
         const mesh = new THREE.Mesh(tileGeometry(want.z, want.x, want.y), material);
         mesh.visible = false;
         group.add(mesh);
-        entry = { key: want.key, z: want.z, mesh, texture: null, state: "idle", used: now, retryAt: 0 };
+        entry = { key: want.key, z: want.z, mesh, texture: null, state: "idle", used: now, retryAt: 0, token: 0, started: 0 };
         map.set(want.key, entry);
       }
       entry.used = now;

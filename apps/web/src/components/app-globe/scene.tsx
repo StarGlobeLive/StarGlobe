@@ -22,7 +22,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type MutableRefObject, type RefObject } from "react";
 import * as THREE from "three";
 import { decimateTrack, latLonToVec, lerpAngle, viewAngles } from "./math";
-import { SatelliteTiles } from "./tiles";
+import { SatelliteTiles, viewCenter, viewState } from "./tiles";
 import { atmosFragment, atmosVertex, billVertex, cloudFragment, cloudVertex, earthFragment, earthVertex, moonFragment, skyFragment, skyVertex, ghostFragment, starFragment, starVertex, sparkFragment, sparkVertex, sunGlowFragment, trailFragment, trailVertex } from "./shaders";
 
 const ALT = 4.6;
@@ -145,9 +145,10 @@ function Earth() {
   const hiRes = useMemo(() => {
     const max = gl.capabilities?.maxTextureSize ?? 4096;
     // Low-memory devices (navigator.deviceMemory where the platform reports it, or a small GPU) stay on lighter maps.
-    const mem = typeof navigator !== "undefined" ? (navigator as { deviceMemory?: number }).deviceMemory : undefined;
-    const tiny = max < 4096 || (mem !== undefined && mem <= 2);
-    const lite = tiny || (mem !== undefined && mem < 4);
+    // The app sets __starglobeMemGB from expo-device; browsers report navigator.deviceMemory (Chromium only).
+    const mem = (globalThis as { __starglobeMemGB?: number }).__starglobeMemGB ?? (typeof navigator !== "undefined" ? (navigator as { deviceMemory?: number }).deviceMemory : undefined);
+    const tiny = max < 4096 || (mem !== undefined && mem <= 2.2);
+    const lite = tiny || (mem !== undefined && mem < 3.2);
     return { earth: !lite && max >= 8192 && Math.min(size.width, size.height) >= 700, geo: !lite && max >= 8192, tiny };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gl]);
@@ -254,7 +255,8 @@ function Earth() {
   return (
     <group>
       <mesh material={material}>
-        <sphereGeometry args={[1, 128, 96]} />
+        {/* Dense enough that the surface stays smooth toward the horizon in the low, tilted close-up view. */}
+        <sphereGeometry args={[1, 256, 160]} />
       </mesh>
       {/* Drawn first among transparent objects so launch markers, orbits and labels stay on top. */}
       <mesh material={cloudMaterial} scale={1.007} renderOrder={-1}>
@@ -357,7 +359,19 @@ function Atmosphere() {
   // Inner rim plus a wide, soft scattering halo.
   const [inner, halo] = useMemo(() => [make(3, 1, new THREE.Vector3(1, 1, 1)), make(2.2, 0.34, new THREE.Vector3(0.75, 0.92, 1.1))], []); // eslint-disable-line react-hooks/exhaustive-deps
   // Holographic: a cyan glowing shell; launch bases: a faint, neutral rim so the map stays clean.
-  useFrame(() => {
+  useFrame(({ camera }) => {
+    // From inside a shell (low altitude), draw its far side instead so the sky glows along the horizon.
+    const r = camera.position.length();
+    const innerSide = r < 1.05 ? THREE.BackSide : THREE.FrontSide;
+    const haloSide = r < 1.14 ? THREE.BackSide : THREE.FrontSide;
+    if (inner.side !== innerSide) {
+      inner.side = innerSide;
+      inner.needsUpdate = true;
+    }
+    if (halo.side !== haloSide) {
+      halo.side = haloSide;
+      halo.needsUpdate = true;
+    }
     const m = modeUniform.value;
     inner.uniforms.uGain!.value = m.x + 1.15 * m.y + 0.3 * m.z;
     halo.uniforms.uGain!.value = 0.34 * m.x + 0.5 * m.y + 0.12 * m.z;
@@ -1091,10 +1105,34 @@ function Rig({
     const dist = state.dist;
     const pitch = Math.max(0.34, Math.min(2.2, state.pitch));
     state.pitch = pitch;
-    camera.position.set(dist * Math.sin(pitch) * Math.sin(state.yaw), dist * Math.cos(pitch), dist * Math.sin(pitch) * Math.cos(state.yaw));
-    camera.lookAt(0, 0, 0);
-    // Near plane follows the altitude so the surface never clips when zoomed down to the pads.
-    const near = Math.max(0.0004, Math.min(0.05, (dist - 1) * 0.3));
+    const sp = Math.sin(pitch);
+    const cp = Math.cos(pitch);
+    const sy = Math.sin(state.yaw);
+    const cy = Math.cos(state.yaw);
+    const h = dist - 1;
+    viewCenter.set(sp * sy, cp, sp * cy);
+    viewState.alt = h;
+    // Horizon view: below ~250 km the camera pivots around the point under the view centre and tilts north toward
+    // the horizon, so at the lowest zoom the horizon and the glowing limb sit in the top fifth of the screen.
+    const w = Math.min(1, Math.max(0, (0.04 - h) / 0.036));
+    const ease = w * w * (3 - 2 * w);
+    let tilt = 0;
+    if (ease > 0) {
+      const dip = Math.sqrt(2 * Math.max(1e-6, h * 0.3));
+      tilt = ease * Math.max(0, THREE.MathUtils.degToRad(90 - 0.6 * (cam.fov / 2)) - dip);
+    }
+    const ct = Math.cos(tilt);
+    const st = Math.sin(tilt);
+    // South tangent at the view centre (direction of increasing pitch); north = -south.
+    const tx = cp * sy;
+    const ty = -sp;
+    const tz = cp * cy;
+    camera.position.set(viewCenter.x * (1 + h * ct) + tx * h * st, viewCenter.y * (1 + h * ct) + ty * h * st, viewCenter.z * (1 + h * ct) + tz * h * st);
+    if (tilt > 0) camera.up.set(-tx * ct + viewCenter.x * st, -ty * ct + viewCenter.y * st, -tz * ct + viewCenter.z * st);
+    else camera.up.set(0, 1, 0);
+    camera.lookAt(viewCenter.x, viewCenter.y, viewCenter.z);
+    // Near plane follows the real altitude so the surface never clips when zoomed down to the pads.
+    const near = Math.max(0.0002, Math.min(0.05, (camera.position.length() - 1) * 0.3));
     if (Math.abs(cam.near - near) > near * 0.05) {
       cam.near = near;
       cam.updateProjectionMatrix();

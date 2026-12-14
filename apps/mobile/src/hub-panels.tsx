@@ -353,7 +353,7 @@ export function StarshipHubPanel({ launches, api, onPreview }: { launches: Launc
             ["PARTIAL", score.partial, OUTCOME_COLOR.partial],
             ["FAILURE", score.failure, OUTCOME_COLOR.failure],
           ] as const
-        ).map(([label, value, color]) => (
+        ).filter(([label, value]) => label !== "PARTIAL" || value > 0).map(([label, value, color]) => (
           <View key={label} style={s.tile}>
             <Text style={[s.tileNum, { color }]}>{value}</Text>
             <Text style={s.tileLabel}>{label}</Text>

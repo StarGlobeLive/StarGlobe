@@ -307,6 +307,18 @@ export const flightLog: FlightLogEntry[] = [
   },
 ];
 
+/**
+ * Launch Library lists Flight 2 as a "Partial Failure" while the flight log (Wikipedia, per-stage results: booster
+ * lost in boostback, ship lost before engine cutoff) calls it a failure. The flight log wins everywhere so the hub,
+ * registry and log agree.
+ */
+export function reconcileStarshipStatus<T extends { abbrev: string; name: string }>(flightNumber: number, status: T): T {
+  const entry = flightLog.find((flight) => flight.flightNumber === flightNumber);
+  if (!entry || status.abbrev === entry.launchOutcome) return status;
+  if (entry.launchOutcome === "Failure" && status.abbrev === "Partial Failure") return { ...status, abbrev: "Failure", name: "Launch Failure" };
+  return status;
+}
+
 /** The next flight, as listed on Wikipedia on 13 Dec 2026 (no-earlier-than date). */
 export const nextFlightNote = {
   flightNumber: 16,

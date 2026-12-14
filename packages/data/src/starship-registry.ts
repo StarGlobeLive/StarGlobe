@@ -1,6 +1,7 @@
 import { countriesAlong } from "./overflight";
 import { destinationPoint } from "./math";
 import { approximateTrajectory } from "./trajectory";
+import { reconcileStarshipStatus } from "./flight-log";
 import type { LaunchDetail, LaunchSummary, TrackPoint } from "./types";
 
 export type RecoveryKind = "catch" | "splashdown" | "lost" | "returned" | "unknown";
@@ -178,7 +179,7 @@ export function toStarshipFlight(detail: LaunchDetail): StarshipFlightRecord | n
     name: detail.name,
     net: detail.net,
     netPrecision: detail.netPrecision,
-    status: detail.status,
+    status: reconcileStarshipStatus(flightNumber, detail.status),
     padId: detail.pad.id,
     padName: detail.pad.name,
     locationName: detail.pad.locationName,

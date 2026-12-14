@@ -407,13 +407,15 @@ export function StarshipHubPanel({ launches, now, onPreview }: { launches: Launc
           <SkyAlertsControls links="starlink" compact />
         </div>
       </Section>
-      <div className="grid grid-cols-4 gap-2 text-center">
-        {[
-          ["FLIGHTS", score.flights, "text-white"],
-          ["SUCCESS", score.success, "text-emerald-300"],
-          ["PARTIAL", score.partial, "text-amber-300"],
-          ["FAILURE", score.failure, "text-[#ffb4a8]"],
-        ].map(([label, value, color]) => (
+      <div className={`grid gap-2 text-center ${score.partial ? "grid-cols-4" : "grid-cols-3"}`}>
+        {(
+          [
+            ["FLIGHTS", score.flights, "text-white"],
+            ["SUCCESS", score.success, "text-emerald-300"],
+            ["PARTIAL", score.partial, "text-amber-300"],
+            ["FAILURE", score.failure, "text-[#ffb4a8]"],
+          ] as const
+        ).filter(([label, value]) => label !== "PARTIAL" || value > 0).map(([label, value, color]) => (
           <div key={String(label)} className="rounded-2xl border border-cyan/15 bg-white/[0.03] py-2">
             <div className={`text-2xl tabular-nums ${color}`}>{value}</div>
             <div className="font-mono text-[9px] tracking-[0.16em] text-mist">{label}</div>

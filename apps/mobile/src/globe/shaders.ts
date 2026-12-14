@@ -370,7 +370,8 @@ export const atmosFragment = /* glsl */ `
     vec3 N = normalize(vNormalW);
     vec3 V = normalize(cameraPosition - vPosW);
     vec3 L = normalize(uSun);
-    float ndv = max(dot(N, V), 0.0);
+    // abs(): the far side of the shell is drawn when the camera is inside it (sky glow along the horizon).
+    float ndv = abs(dot(N, V));
     // Peak just outside Earth's limb and fade softly to zero at the shell's own edge.
     float f = pow(1.0 - ndv, uPow) * smoothstep(0.0, 0.3, ndv);
     float s = dot(N, L);

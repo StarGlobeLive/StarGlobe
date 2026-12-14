@@ -6,27 +6,29 @@ import "./globals.css";
 const outfit = Outfit({ subsets: ["latin"], variable: "--font-outfit" });
 const plex = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-plex" });
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://127.0.0.1:4317";
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || (process.env.NODE_ENV === "production" ? "https://star-globe.vercel.app" : "http://127.0.0.1:4317");
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "StarGlobe",
+    default: "StarGlobe · Live SpaceX & Starship launch tracker on a 3D globe",
     template: "%s · StarGlobe",
   },
   description:
     "Live SpaceX launch tracker with a holographic orbital map, Starship timeline, and booster fleet. Unofficial fan project, not affiliated with SpaceX.",
   applicationName: "StarGlobe",
+  keywords: ["Starship", "SpaceX", "launch tracker", "next Starship launch", "Starship flight", "Falcon 9", "Starbase", "launch countdown", "3D globe"],
   openGraph: {
     siteName: "StarGlobe",
     type: "website",
-    title: "StarGlobe",
-    description: "The live orbital map for every SpaceX launch.",
+    title: "StarGlobe · Live SpaceX & Starship launch tracker",
+    description: "Every Starship flight and upcoming SpaceX launch on a photoreal 3D globe: live countdowns, flight log, hardware tracker and launch replays.",
   },
   twitter: {
     card: "summary_large_image",
-    title: "StarGlobe",
-    description: "The live orbital map for every SpaceX launch.",
+    site: "@StarGlobeLive",
+    title: "StarGlobe · Live SpaceX & Starship launch tracker",
+    description: "Every Starship flight and upcoming SpaceX launch on a photoreal 3D globe: live countdowns, flight log, hardware tracker and launch replays.",
   },
   appleWebApp: {
     capable: true,
