@@ -1,5 +1,9 @@
 import {
   blockEvolution,
+  currentReadiness,
+  readinessCounts,
+  readinessPercent,
+  READINESS_COLOR,
   DIAGRAMS,
   flightLog,
   flightLogLaunch,
@@ -48,6 +52,8 @@ import { countdownText, hudStyles, useNow } from "./hud";
 import { Push, Segmented, tap, C } from "./ui";
 import { SkyAlertsControls } from "./sky-card";
 
+const openUrl = (url: string) =>
+  Linking.openURL(url).catch(() => undefined);
 const open = (url: string) => Linking.openURL(url).catch(() => undefined);
 const OUTCOME_COLOR = { success: "#5ee6a0", partial: "#ffc65a", failure: "#ff6b84" } as const;
 
@@ -308,6 +314,50 @@ function FlightDetail({ flight, api, onBack, onReplay }: { flight: HubFlight; ap
   );
 }
 
+
+/** Readiness tracker for the next Starship flight: % of milestones done and the dated list. */
+function ReadinessCard() {
+  const [open, setOpen] = useState(false);
+  const plan = currentReadiness;
+  const pct = readinessPercent(plan);
+  const counts = readinessCounts(plan);
+  return (
+    <View style={[hudStyles.card, s.redCard]}>
+      <Pressable onPress={() => { tap("light"); setOpen((value) => !value); }}>
+        <View style={s.row}>
+          <Text style={[s.label, { flex: 1, marginBottom: 0 }]}>READINESS · FLIGHT {plan.flightNumber} · {plan.booster} / {plan.ship}</Text>
+          <Text style={[s.tileNum, { color: "#5ee6a0", fontSize: 20 }]}>{pct}%</Text>
+        </View>
+        <View style={s.bar}>
+          <View style={[s.barFill, { width: `${pct}%` }]} />
+        </View>
+        <Text style={s.rowMeta}>
+          NET {day(plan.net + "T00:00:00Z")} · {plan.site} · {counts.done} done · {counts.pending} pending · {counts.unknown} unknown
+        </Text>
+        <Text style={[s.link, { marginTop: 4, fontSize: 12 }]}>{open ? "Hide milestones ▲" : "Show milestones ▼"}</Text>
+      </Pressable>
+      {open ? (
+        <View style={{ marginTop: 8 }}>
+          {plan.milestones.map((item) => (
+            <Pressable key={item.id} onPress={() => openUrl(item.source.url)} style={s.event}>
+              <View style={[s.dot, { backgroundColor: READINESS_COLOR[item.status] }]} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.eventDate}>
+                  {item.date ? day(item.date + "T00:00:00Z") : "Date unknown"} · {item.status.toUpperCase()}
+                </Text>
+                <Text style={s.eventTitle}>{item.label}</Text>
+                <Text style={s.rowMeta}>{item.detail}</Text>
+                <Text style={[s.link, { fontSize: 11 }]}>{item.source.label} ↗</Text>
+              </View>
+            </Pressable>
+          ))}
+          <Text style={s.fine}>{plan.note} Checked {day(plan.checked + "T00:00:00Z")}. Unofficial: readiness % is just the share of listed steps reported done, not a go/no-go.</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 /** Starship hub: upcoming flights with countdown, scoreboard, every flight test, key events. */
 export function StarshipHubPanel({ launches, api, onPreview }: { launches: LaunchSummary[]; api: string; onPreview: (launch: LaunchSummary) => void }) {
   const now = useNow();
@@ -341,6 +391,7 @@ export function StarshipHubPanel({ launches, api, onPreview }: { launches: Launc
       ) : (
         <Text style={s.meta}>No Starship flight has a NET in the feed right now.</Text>
       )}
+      <ReadinessCard />
       <H red>LAUNCH & SKY ALERTS</H>
       <View style={hudStyles.card}>
         <SkyAlertsControls launches={launches} compact />
@@ -651,6 +702,8 @@ const s = StyleSheet.create({
   tlTime: { color: "#7ef0ff", fontSize: 11, width: 72, fontVariant: ["tabular-nums"] },
   diagram: { alignItems: "center", borderRadius: 16, overflow: "hidden", borderWidth: 1, borderColor: "rgba(126,240,255,0.3)", marginBottom: 10, backgroundColor: "#04162b" },
   fact: { flexDirection: "row", gap: 8, marginBottom: 4 },
+  bar: { height: 6, borderRadius: 3, backgroundColor: "rgba(126,240,255,0.12)", marginVertical: 8, overflow: "hidden" },
+  barFill: { height: 6, borderRadius: 3, backgroundColor: "#5ee6a0" },
   hwRow: { flexDirection: "row", gap: 10, alignItems: "flex-start", paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "rgba(126,240,255,0.15)" },
   hwId: { width: 44, color: "#ffc78a", fontSize: 16, fontWeight: "700", fontVariant: ["tabular-nums"] },
   factLabel: { width: 96, color: "rgba(147,176,196,0.85)", fontSize: 12 },

@@ -4,6 +4,7 @@ import { countdownParts, formatReplayClock, formatWhen, isUpcoming, pickLiveLaun
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ShareLaunchButton } from "./share-button";
 import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./hub-panels";
 import { LaunchDetailView, LaunchesPanel } from "./launch-panels";
 import { LiveHud } from "./live-hud";
@@ -395,6 +396,7 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
                   <button type="button" onClick={() => show(nextLaunch)} className="flex-1 rounded-full border border-cyan/60 px-3 py-2 text-sm text-cyan hover:bg-cyan/10">
                     Show on globe
                   </button>
+                  <ShareLaunchButton launch={nextLaunch} />
                 </div>
                 <button
                   type="button"

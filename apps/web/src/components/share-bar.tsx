@@ -1,6 +1,6 @@
 "use client";
 
-import { missionShortName, type LaunchSummary } from "@starglobe/data";
+import { launchShareText, type LaunchSummary } from "@starglobe/data";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 
@@ -8,7 +8,7 @@ export function ShareBar({ launch }: { launch: LaunchSummary }) {
   const [note, setNote] = useState<string | null>(null);
   async function share() {
     const url = `${window.location.origin}/launches/${launch.slug}`;
-    const text = `${missionShortName(launch.name)} from ${launch.pad.name}. Track it on StarGlobe.`;
+    const text = launchShareText(launch);
     try {
       if (navigator.share) {
         await navigator.share({ title: launch.name, text, url });

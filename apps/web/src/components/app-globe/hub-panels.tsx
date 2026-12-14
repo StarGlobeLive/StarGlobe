@@ -3,6 +3,10 @@
 import {
   blockEvolution,
   blockSources,
+  currentReadiness,
+  readinessCounts,
+  readinessPercent,
+  READINESS_COLOR,
   flightLog,
   flightLogLaunch,
   formatThrust,
@@ -361,6 +365,56 @@ export function FlightDetail({ flight, onBack, onReplay }: { flight: HubFlight; 
   );
 }
 
+
+/** Readiness tracker for the next Starship flight. */
+function ReadinessCard() {
+  const [openList, setOpenList] = useState(false);
+  const plan = currentReadiness;
+  const pct = readinessPercent(plan);
+  const counts = readinessCounts(plan);
+  return (
+    <div className="rounded-2xl border border-cyan/25 bg-cyan/[0.05] p-3" data-ui="readiness">
+      <button type="button" onClick={() => setOpenList((value) => !value)} className="w-full text-left">
+        <div className="flex items-center gap-2">
+          <span className="flex-1 font-mono text-[10px] tracking-[0.18em] text-mist">
+            READINESS · FLIGHT {plan.flightNumber} · {plan.booster} / {plan.ship}
+          </span>
+          <span className="text-xl tabular-nums text-emerald-300">{pct}%</span>
+        </div>
+        <div className="my-2 h-1.5 overflow-hidden rounded-full bg-cyan/10">
+          <div className="h-full rounded-full bg-emerald-300" style={{ width: pct + "%" }} />
+        </div>
+        <div className="text-xs text-mist">
+          NET {day(plan.net + "T00:00:00Z")} · {plan.site} · {counts.done} done · {counts.pending} pending · {counts.unknown} unknown
+        </div>
+        <div className="mt-1 text-xs text-cyan">{openList ? "Hide milestones ▲" : "Show milestones ▼"}</div>
+      </button>
+      {openList ? (
+        <ol className="mt-3 grid gap-2 border-l border-cyan/20 pl-3">
+          {plan.milestones.map((item) => (
+            <li key={item.id} className="relative">
+              <span className="absolute -left-[17px] top-1.5 h-2 w-2 rounded-full" style={{ backgroundColor: READINESS_COLOR[item.status] }} />
+              <div className="font-mono text-[10px] text-mist">
+                {item.date ? day(item.date + "T00:00:00Z") : "Date unknown"} · {item.status.toUpperCase()}
+              </div>
+              <div className="text-sm text-white/90">{item.label}</div>
+              <div className="text-xs text-mist">{item.detail}</div>
+              <a href={item.source.url} target="_blank" rel="noreferrer" className="text-[11px] text-cyan underline decoration-cyan/30">
+                {item.source.label} ↗
+              </a>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      {openList ? (
+        <p className="mt-2 text-[11px] text-mist/80">
+          {plan.note} Checked {day(plan.checked + "T00:00:00Z")}. Unofficial: the % is the share of listed steps reported done, not a go/no-go.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /** Starship hub: upcoming flights with countdown, scoreboard, every flight test, key events and photos. */
 export function StarshipHubPanel({ launches, now, onPreview }: { launches: LaunchSummary[]; now: number; onPreview?: (launch: LaunchSummary) => void }) {
   const [open, setOpen] = useState<HubFlight | null>(null);
@@ -402,6 +456,7 @@ export function StarshipHubPanel({ launches, now, onPreview }: { launches: Launc
           <p className="text-sm text-mist">No Starship flight has a NET in the feed right now.</p>
         )}
       </Section>
+      <ReadinessCard />
       <Section title="LAUNCH & SKY ALERTS" accent="text-warm">
         <div className="rounded-2xl border border-cyan/20 bg-white/[0.04] p-3">
           <SkyAlertsControls links="starlink" compact />

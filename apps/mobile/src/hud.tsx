@@ -2,6 +2,7 @@ import { countdownParts, formatWhen, missionShortName, pad2, starglobeTake, tick
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Easing, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { C, Glass, Group, Icon, Row, T, tap } from "./ui";
+import { shareLaunch } from "./share";
 import Svg, { Defs, LinearGradient, Rect, Stop, Text as SvgText } from "react-native-svg";
 
 const MONO = Platform.OS === "ios" ? "Menlo" : "monospace";
@@ -291,6 +292,9 @@ export function NextPanel({ launch, onWatch, onShow, onSimulate }: { launch: Lau
         </Pressable>
         <Pressable onPress={() => { tap("light"); onShow(); }} style={styles.action}>
           <Text style={styles.actionText}>Show on globe</Text>
+        </Pressable>
+        <Pressable accessibilityLabel="Share launch" onPress={() => { tap("light"); void shareLaunch(launch); }} style={styles.action}>
+          <Icon name="share-outline" size={16} color={C.cyan} />
         </Pressable>
       </View>
       {onSimulate ? (

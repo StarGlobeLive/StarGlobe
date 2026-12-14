@@ -1,6 +1,7 @@
 "use client";
 
 import { countdownParts, formatWhen, groupByProvider, isUpcoming, missionShortName, pad2, starglobeTake, type LaunchDetail, type LaunchSummary } from "@starglobe/data";
+import { ShareLaunchButton } from "./share-button";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
@@ -146,6 +147,7 @@ export function LaunchDetailView({
         <button type="button" onClick={() => onShow(launch)} className="flex-1 rounded-full border border-cyan/60 px-3 py-2 text-sm text-cyan hover:bg-cyan/10">
           Show on globe
         </button>
+        <ShareLaunchButton launch={launch} />
         {onPath ? (
           <button type="button" onClick={() => onPath(launch)} className="flex-1 rounded-full bg-cyan px-3 py-2 text-center text-sm font-medium text-ink">
             {upcoming ? "Preview flight path" : "Watch replay"}

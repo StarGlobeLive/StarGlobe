@@ -1,0 +1,92 @@
+import type { HubLink } from "./starship-hub";
+
+/**
+ * Starbase readiness tracker for the next Starship flight.
+ *
+ * To update for a new flight: replace "nextFlightReadiness" (or add a new plan and point
+ * "currentReadiness" at it). Every milestone needs a source link; anything not reported stays
+ * "pending" (expected, not yet happened) or "unknown" (no public record either way). Never mark a
+ * step done from a projection.
+ *
+ * Flight 16 checked on 14 Dec 2026 against Wikipedia "Starship flight 16", Starship Desk's Flight 16
+ * readiness ledger (NASASpaceflight streams, FAA/NOTAM filings, City of Starbase orders) and the City
+ * of Starbase beach and road access page. Beach and Highway 4 closures are now issued by the City of
+ * Starbase (Mayor's Orders), not Cameron County.
+ */
+
+export type ReadinessStatus = "done" | "pending" | "unknown";
+export type ReadinessCategory = "vehicle" | "test" | "pad" | "regulatory" | "closure" | "launch";
+
+export interface ReadinessMilestone {
+  id: string;
+  category: ReadinessCategory;
+  label: string;
+  /** ISO date (YYYY-MM-DD) when it happened or is targeted; null when not known. */
+  date: string | null;
+  status: ReadinessStatus;
+  detail: string;
+  source: HubLink;
+}
+
+export interface ReadinessPlan {
+  flightNumber: number;
+  booster: string;
+  ship: string;
+  /** No-earlier-than date as reported (YYYY-MM-DD). */
+  net: string;
+  site: string;
+  /** When this plan was last checked (YYYY-MM-DD). */
+  checked: string;
+  note: string;
+  milestones: ReadinessMilestone[];
+}
+
+const DESK: HubLink = { label: "Starship Desk: Flight 16 readiness", url: "https://starshipdesk.com/readiness/" };
+const WIKI16: HubLink = { label: "Wikipedia: Starship flight 16", url: "https://en.wikipedia.org/wiki/Starship_flight_16" };
+const CLOSURES: HubLink = { label: "City of Starbase: beach and road access", url: "https://www.starbase.texas.gov/beach-road-access" };
+const DESK_CLOSURES: HubLink = { label: "Starship Desk: Starbase closures", url: "https://starshipdesk.com/closures/" };
+
+export const nextFlightReadiness: ReadinessPlan = {
+  flightNumber: 16,
+  booster: "B23",
+  ship: "S43",
+  net: "2026-12-20",
+  site: "Starbase, Texas",
+  checked: "2026-12-14",
+  note: "NET 20 Dec 2026 from Starbase (planned at first for Florida's LC-39A; Booster 24 went to Florida for the first launch there instead). The pad is reported as Pad 2. FAA airspace notices cover 16 to 22 Dec, but those are hazard windows, not a launch time.",
+  milestones: [
+    { id: "assign", category: "vehicle", label: "Booster 23 and Ship 43 assigned", date: "2026-10-09", status: "done", detail: "NASASpaceflight reported the pair for Flight 16.", source: DESK },
+    { id: "b-cryo", category: "test", label: "Booster cryo proof test", date: "2026-10-15", status: "done", detail: "B23 cryo-tested at Massey's (only one proof run reported).", source: WIKI16 },
+    { id: "s-cryo", category: "test", label: "Ship cryo proof test", date: "2026-10-23", status: "done", detail: "S43 cryo-tested at Massey's.", source: WIKI16 },
+    { id: "s-static", category: "test", label: "Ship static fires", date: "2026-12-05", status: "done", detail: "Single-engine and six-engine static fires at Massey's; rolled back to Mega Bay 2 on 7 Dec.", source: DESK },
+    { id: "b-rollout", category: "pad", label: "Booster rollout to Pad 2", date: "2026-12-09", status: "done", detail: "B23 rolled from the ring yard and was lifted onto the Pad 2 launch mount.", source: DESK },
+    { id: "b-closure", category: "closure", label: "Beach and Highway 4 closure for the static fire", date: "2026-12-11", status: "done", detail: "City of Starbase Mayor's Order 2026-27 (amended) closed Boca Chica Beach and Highway 4 on 11 Dec.", source: DESK_CLOSURES },
+    { id: "b-static", category: "test", label: "Booster static fire (33 engines)", date: "2026-12-11", status: "done", detail: "Full-duration static fire on Pad 2.", source: WIKI16 },
+    { id: "b-rollback", category: "vehicle", label: "Booster back in Mega Bay 1 for final checkouts", date: "2026-12-12", status: "done", detail: "Lifted off the mount on 12 Dec; flight termination system install and final checkouts reported by NASASpaceflight on 13 Dec.", source: DESK },
+    { id: "notam-launch", category: "regulatory", label: "Launch airspace hazard notices (NOTAM)", date: "2026-12-08", status: "done", detail: "FAA NOTAM A4529/26 (Havana FIR): launch from Boca Chica, 16–22 Dec, daily 21:00–22:55 UTC.", source: DESK },
+    { id: "notam-reentry", category: "regulatory", label: "Re-entry contingency notices", date: "2026-12-13", status: "done", detail: "Hawaii (P6288/26), Tahiti (A1601/26) and Mauritius/Indian Ocean (A0119/26) danger areas filed for Flight 16.", source: DESK },
+    { id: "faa-licence", category: "regulatory", label: "FAA licence / modification for Flight 16", date: null, status: "unknown", detail: "No public FAA licence action naming Flight 16 found. Earlier flights flew under SpaceX's existing Starship licence.", source: { label: "FAA: SpaceX Starship", url: "https://www.faa.gov/space/stakeholder_engagement/spacex_starship" } },
+    { id: "marine", category: "regulatory", label: "Marine hazard notices (USCG / NGA)", date: null, status: "unknown", detail: "No Coast Guard notice to mariners or NGA navigational warning for Flight 16 seen yet.", source: DESK },
+    { id: "stack", category: "pad", label: "Ship rollout and full stack on Pad 2", date: null, status: "pending", detail: "S43 is in Mega Bay 2; not yet rolled to the pad.", source: DESK },
+    { id: "wdr", category: "test", label: "Wet dress rehearsal / propellant load", date: null, status: "pending", detail: "None reported for Flight 16.", source: DESK },
+    { id: "launch-closure", category: "closure", label: "Launch-day beach and road closure order", date: null, status: "pending", detail: "No closure order for the launch yet; Boca Chica Beach was open when checked.", source: CLOSURES },
+    { id: "launch", category: "launch", label: "Launch", date: "2026-12-20", status: "pending", detail: "No earlier than 20 Dec 2026. No launch window announced.", source: WIKI16 },
+  ],
+};
+
+export const currentReadiness: ReadinessPlan = nextFlightReadiness;
+
+/** Share of milestones completed (the launch itself is not counted). 0..100. */
+export function readinessPercent(plan: ReadinessPlan = currentReadiness): number {
+  const steps = plan.milestones.filter((item) => item.category !== "launch");
+  if (!steps.length) return 0;
+  return Math.round((steps.filter((item) => item.status === "done").length / steps.length) * 100);
+}
+
+export function readinessCounts(plan: ReadinessPlan = currentReadiness) {
+  const counts = { done: 0, pending: 0, unknown: 0 };
+  for (const item of plan.milestones) counts[item.status] += 1;
+  return counts;
+}
+
+export const READINESS_COLOR: Record<ReadinessStatus, string> = { done: "#5ee6a0", pending: "#ffc65a", unknown: "#93b0c4" };

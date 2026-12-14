@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { countdownText, hudStyles, useNow } from "./hud";
 import { C, Group, Icon, Row, SectionLabel, T, tap } from "./ui";
+import { shareLaunch } from "./share";
 
 /** Upcoming and recent launches grouped by launch provider; collapsible, SpaceX first and open. */
 export function ProviderList({ launches, onOpen }: { launches: LaunchSummary[]; onOpen: (launch: LaunchSummary) => void }) {
@@ -124,6 +125,9 @@ export function LaunchDetailPanel({
         </Pressable>
         <Pressable onPress={() => { tap("light"); onShow(launch); }} style={styles.btn}>
           <Text style={styles.btnText}>Show on globe</Text>
+        </Pressable>
+        <Pressable accessibilityLabel="Share launch" onPress={() => { tap("light"); void shareLaunch(launch); }} style={styles.btn}>
+          <Icon name="share-outline" size={15} color={C.cyan} />
         </Pressable>
       </View>
       <View style={styles.take}>
