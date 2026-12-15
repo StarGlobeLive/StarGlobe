@@ -13,8 +13,35 @@ import type { Spin } from "./scene";
 
 const glyphAsset = "/textures/glyphs.png";
 
+/** Loads the shared glyph atlas (also used by the solar-system labels); returns a cancel function. */
+export function loadGlyphAtlas(onLoad: (texture: THREE.Texture) => void): () => void {
+  let alive = true;
+  new THREE.TextureLoader().load(
+    glyphAsset as unknown as string,
+    (texture) => {
+      if (!alive) {
+        texture.dispose();
+        return;
+      }
+      texture.colorSpace = THREE.NoColorSpace;
+      texture.wrapS = THREE.ClampToEdgeWrapping;
+      texture.wrapT = THREE.ClampToEdgeWrapping;
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.magFilter = THREE.LinearFilter;
+      texture.generateMipmaps = true;
+      texture.needsUpdate = true;
+      onLoad(texture);
+    },
+    undefined,
+    () => undefined,
+  );
+  return () => {
+    alive = false;
+  };
+}
+
 // kind ids match the label fragment shader: 0 country, 1 sea, 2 river, 3 site, 4 hot site, 5 sun, 6 degree
-type Item = {
+export type Item = {
   id: string;
   text: string;
   kind: number;
@@ -213,7 +240,7 @@ function siteItems(launches: LaunchSummary[]): Item[] {
   return out;
 }
 
-function buildGeometry(items: Item[], previous: Map<string, number>) {
+export function buildGeometry(items: Item[], previous: Map<string, number>) {
   let glyphCount = 0;
   const layouts = items.map((item) => {
     const glyphs: { ch: [number, number]; pen: number }[] = [];

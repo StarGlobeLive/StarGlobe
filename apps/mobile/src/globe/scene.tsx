@@ -19,10 +19,11 @@ import { GeoLabels } from "./glyph-labels";
 import { baseScreen, getGlobePrefs, getOrbitPick, observerPoint, orbitScreen, type GlobeMode } from "./globe-prefs";
 import { moonDir, sunDir, updateSun } from "./sun";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, type MutableRefObject, type RefObject } from "react";
+import { useEffect, useMemo, useRef, type MutableRefObject, type ReactNode, type RefObject } from "react";
 import * as THREE from "three";
 import { decimateTrack, latLonToVec, lerpAngle, viewAngles } from "./math";
 import { SatelliteTiles, setCreditPart, viewCenter, viewState } from "./tiles";
+import { SolarSystem, setSolarFar, solarFrame, solarView, updateSolarFrame } from "./solar";
 import { atmosFragment, atmosVertex, billVertex, cloudFragment, cloudVertex, earthFragment, earthVertex, moonFragment, skyFragment, skyVertex, ghostFragment, starFragment, starVertex, sparkFragment, sparkVertex, sunGlowFragment, trailFragment, trailVertex, ribbonFragment, ribbonVertex } from "./shaders";
 
 const ALT = 4.6;
@@ -51,6 +52,8 @@ export type Spin = {
   /** Fling velocity after a swipe (radians per second); the Rig glides it to a stop. */
   vYaw: number;
   vPitch: number;
+  /** Widest zoom (solar-system view), set by the camera rig; gestures clamp to it. */
+  maxDist?: number;
 };
 
 export const BASE_PITCH = 1.15;
@@ -81,7 +84,7 @@ function memGB(): number | undefined {
   return (globalThis as { __starglobeMemGB?: number }).__starglobeMemGB ?? (typeof navigator !== "undefined" ? (navigator as { deviceMemory?: number }).deviceMemory : undefined);
 }
 /** Low-memory devices skip the optional extras (live clouds, terrain, pad models) and use lighter effects. */
-function isLite() {
+export function isLite() {
   const mem = memGB();
   return mem !== undefined && mem < 3.2;
 }
@@ -420,20 +423,41 @@ function Earth() {
   );
 }
 
+const skyTmp = new THREE.Vector3();
+
 function Sky({ spin }: { spin: MutableRefObject<Spin> }) {
   const drift = useRef<THREE.Group>(null);
+  // Own sun-glare direction for the backdrop: the true sun direction at the globe, moved behind the camera in the
+  // solar-system view so the stars around the Sun are not dimmed there.
+  const skySun = useMemo(() => ({ value: new THREE.Vector3().copy(sunDir) }), []);
   const gl = useThree((state) => state.gl);
   const size = useThree((state) => state.size);
   // iPad/desktop: a sharper 4K Milky Way (NASA SVS Deep Star Maps 2020) streamed from the website after the bundled one.
   const sharpSky = useMemo(() => !isLite() && (gl.capabilities?.maxTextureSize ?? 4096) >= 8192 && Math.min(size.width, size.height) >= 700, [gl]); // eslint-disable-line react-hooks/exhaustive-deps
   // Slow drift plus parallax: the backdrop follows the camera yaw (82%), so it moves far less than the globe.
-  useFrame(({ clock }) => {
-    if (drift.current) drift.current.rotation.y = spin.current.yaw * 0.82 + clock.elapsedTime * 0.004;
+  useFrame(({ clock, camera }) => {
+    const g = drift.current;
+    if (!g) return;
+    g.rotation.y = spin.current.yaw * 0.82 + clock.elapsedTime * 0.004;
+    // Solar-system zoom: the backdrop recentres on the camera and grows past the outermost orbit.
+    const k = Math.min(1, solarView.s * 6);
+    skySun.value.copy(sunDir);
+    if (k > 0) {
+      camera.getWorldDirection(skyTmp).multiplyScalar(-k);
+      skySun.value.multiplyScalar(1 - k).add(skyTmp);
+      if (skySun.value.lengthSq() < 1e-6) skySun.value.copy(skyTmp);
+      skySun.value.normalize();
+      g.position.copy(camera.position).multiplyScalar(k);
+      g.scale.setScalar(1 + (k * (spin.current.dist + 450)) / 12);
+    } else if (g.scale.x !== 1) {
+      g.position.set(0, 0, 0);
+      g.scale.setScalar(1);
+    }
   });
   const material = useMemo(
     () =>
       new THREE.ShaderMaterial({
-        uniforms: { uMilky: { value: blankTexture() }, uHasSky: { value: 0 }, uSun: sunUniform, uTexel: { value: new THREE.Vector2(1 / 3072, 1 / 1536) }, uSharp: { value: 0 } },
+        uniforms: { uMilky: { value: blankTexture() }, uHasSky: { value: 0 }, uSun: skySun, uTexel: { value: new THREE.Vector2(1 / 3072, 1 / 1536) }, uSharp: { value: 0 } },
         vertexShader: skyVertex,
         fragmentShader: skyFragment,
         side: THREE.BackSide,
@@ -502,7 +526,7 @@ function Sky({ spin }: { spin: MutableRefObject<Spin> }) {
     };
     const starMaterial = (color: string, size: number, opacity: number) =>
       new THREE.ShaderMaterial({
-        uniforms: { uColor: { value: new THREE.Color(color) }, uSize: { value: size }, uOpacity: { value: opacity }, uSun: sunUniform, uTime: { value: 0 }, uTwinkle: { value: 0.22 } },
+        uniforms: { uColor: { value: new THREE.Color(color) }, uSize: { value: size }, uOpacity: { value: opacity }, uSun: skySun, uTime: { value: 0 }, uTwinkle: { value: 0.22 } },
         vertexShader: starVertex,
         fragmentShader: starFragment,
         transparent: true,
@@ -639,19 +663,20 @@ function SunBodies({ spin }: { spin: MutableRefObject<Spin> }) {
     view.set(size.width, size.height);
     (mark.material.uniforms.uView!.value as THREE.Vector2).copy(view);
     (moon.material.uniforms.uView!.value as THREE.Vector2).copy(view);
+    const keep = 1 - Math.min(1, solarView.s / 0.06);
     (far.material.uniforms.uCenter!.value as THREE.Vector3).copy(sunDir).multiplyScalar(16);
     far.material.uniforms.uSize!.value = 420;
-    far.material.uniforms.uIntensity!.value = 0.95;
+    far.material.uniforms.uIntensity!.value = 0.95 * keep;
     (mark.material.uniforms.uCenter!.value as THREE.Vector3).copy(sunDir).multiplyScalar(1.012);
     mark.material.uniforms.uSize!.value = 54 / Math.max(0.7, Math.min(1.3, zoom));
     const facing = sunDir.x * cx + sunDir.y * cy + sunDir.z * cz;
-    mark.material.uniforms.uIntensity!.value = Math.max(0, Math.min(1, (facing - horizon - 0.04) / 0.16)) * 0.95;
+    mark.material.uniforms.uIntensity!.value = Math.max(0, Math.min(1, (facing - horizon - 0.04) / 0.16)) * 0.95 * keep;
     (moon.material.uniforms.uCenter!.value as THREE.Vector3).copy(moonDir).multiplyScalar(13);
     moon.material.uniforms.uSize!.value = 34;
     cam.updateMatrixWorld();
     tmp.copy(sunDir).transformDirection(cam.matrixWorldInverse);
     (moon.material.uniforms.uSunView!.value as THREE.Vector3).copy(tmp);
-    moon.material.uniforms.uIntensity!.value = 0.92;
+    moon.material.uniforms.uIntensity!.value = 0.92 * keep;
     // Subtle lens flare: ghosts on the line from the sun through the screen centre, hidden when the Earth covers the sun.
     sunNdc.copy(sunDir).multiplyScalar(16).project(cam);
     const along = cam.position.x * sunDir.x + cam.position.y * sunDir.y + cam.position.z * sunDir.z;
@@ -666,7 +691,7 @@ function SunBodies({ spin }: { spin: MutableRefObject<Spin> }) {
       (uniforms.uCenter!.value as THREE.Vector3).copy(tmp);
       uniforms.uSize!.value = spec.size;
       (uniforms.uColor!.value as THREE.Color).copy(spec.color);
-      uniforms.uIntensity!.value = open * onScreen * spec.gain;
+      uniforms.uIntensity!.value = open * onScreen * spec.gain * keep;
     });
   });
   return (
@@ -1380,6 +1405,24 @@ function corridorOf(points: TrackPoint[]) {
   return early.length >= 6 ? early : points.slice(0, 48);
 }
 
+const smoothK = (a: number, b: number, x: number) => {
+  const k = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return k * k * (3 - 2 * k);
+};
+const rigTmp = { dir: new THREE.Vector3(), target: new THREE.Vector3(), up: new THREE.Vector3() };
+
+/** Earth-detail layers (pins, sites, labels, orbits, trails, pad models) hide once zoomed out toward the solar system. */
+function EarthDetail({ children }: { children: ReactNode }) {
+  const ref = useRef<THREE.Group>(null);
+  useFrame(() => {
+    const g = ref.current;
+    if (!g) return;
+    const show = solarView.s < 0.12;
+    if (g.visible !== show) g.visible = show;
+  });
+  return <group ref={ref}>{children}</group>;
+}
+
 function Rig({
   spin,
   focus,
@@ -1410,6 +1453,10 @@ function Rig({
     const fill = aspect > 1 ? 0.7 : 0.82;
     const base = Math.sqrt(1 + 1 / Math.pow(fill * tanV * Math.min(1, aspect), 2));
     state.baseDist = base;
+    // Solar-system range: past the globe view (d0) the zoom keeps going until the Sun and Neptune's orbit fit.
+    const d0 = base * 1.12;
+    const maxDist = Math.max(d0 * 8, (292 * 1.1) / (tanV * Math.min(1, aspect)));
+    state.maxDist = maxDist;
     if (!state.ready) {
       state.dist = base;
       state.ready = true;
@@ -1418,6 +1465,7 @@ function Rig({
     if (now - sunStamp.current > 2000) {
       sunStamp.current = now;
       updateSun(now);
+      updateSolarFrame(now);
     }
     if (focus && focusKey !== lastKey.current) {
       lastKey.current = focusKey;
@@ -1515,15 +1563,20 @@ function Rig({
       // the camera orbits westward (yaw decreasing): continents travel left to right, as Earth turns eastward.
       state.hold = false;
       // Keep the user's zoom for 20 s after the last touch (60 s when zoomed in close), then ease back.
-      if (now - state.lastTouch > (state.dist < 1.9 ? 60000 : 20000)) {
+      if (now - state.lastTouch > (state.dist < 1.9 || state.dist > d0 * 1.05 ? 60000 : 20000)) {
         const back = 1 - Math.pow(0.18, delta);
-        state.dist += (base - state.dist) * back;
+        // From the solar-system view, glide home in log space so the return reads as one smooth zoom.
+        if (state.dist > d0) state.dist = Math.exp(Math.log(state.dist) + (Math.log(base) - Math.log(state.dist)) * back * 0.6);
+        else state.dist += (base - state.dist) * back;
         state.pitch += (BASE_PITCH - state.pitch) * back;
       }
-      if (!reduce) state.yaw -= delta * 0.12 * nearScale(state.dist);
+      if (!reduce) state.yaw -= delta * 0.12 * nearScale(state.dist) * (1 - 0.75 * solarView.s);
     }
-    state.dist = Math.max(MIN_DIST, Math.min(intro.current.active ? base * 2.1 : base * 1.12, state.dist));
+    state.dist = Math.max(MIN_DIST, Math.min(intro.current.active ? base * 2.1 : maxDist, state.dist));
     const dist = state.dist;
+    const solarS = !intro.current.active && dist > d0 ? Math.min(1, Math.log(dist / d0) / Math.log(maxDist / d0)) : 0;
+    solarView.s = solarS;
+    setSolarFar(solarS > 0.08);
     const pitch = Math.max(0.34, Math.min(2.2, state.pitch));
     state.pitch = pitch;
     const sp = Math.sin(pitch);
@@ -1555,10 +1608,29 @@ function Rig({
     if (tilt > 0) camera.up.set(-tx * ct + viewCenter.x * st, -ty * ct + viewCenter.y * st, -tz * ct + viewCenter.z * st);
     else camera.up.set(0, 1, 0);
     camera.lookAt(viewCenter.x, viewCenter.y, viewCenter.z);
+    let far = 60;
+    if (solarS > 0) {
+      // Solar-system view: the orbit turns to the ecliptic frame (same yaw/pitch, so dragging still works) and the
+      // look-at point slides from Earth to the Sun. At s = 0 this is exactly the globe camera.
+      const wDir = smoothK(0, 0.35, solarS);
+      const wT = smoothK(0.3, 0.85, solarS);
+      const F = solarFrame;
+      rigTmp.dir.set(0, 0, 0).addScaledVector(F.e1, sp * sy).addScaledVector(F.n, cp).addScaledVector(F.e2, sp * cy);
+      rigTmp.dir.multiplyScalar(wDir).addScaledVector(viewCenter, 1 - wDir);
+      if (rigTmp.dir.lengthSq() < 1e-6) rigTmp.dir.copy(viewCenter);
+      rigTmp.dir.normalize();
+      rigTmp.target.copy(F.sun).multiplyScalar(wT);
+      camera.position.copy(rigTmp.target).addScaledVector(rigTmp.dir, dist);
+      rigTmp.up.set(0, 1 - wDir, 0).addScaledVector(F.n, wDir).normalize();
+      camera.up.copy(rigTmp.up);
+      camera.lookAt(rigTmp.target);
+      far = 3 * dist + 960;
+    }
     // Near plane follows the real altitude so the surface never clips when zoomed down to the pads.
-    const near = Math.max(0.0002, Math.min(0.05, (camera.position.length() - 1) * 0.3));
-    if (Math.abs(cam.near - near) > near * 0.05 || Math.abs(cam.fov - fov) > 0.02) {
+    const near = solarS > 0 ? Math.max(0.05, dist * 0.02) : Math.max(0.0002, Math.min(0.05, (camera.position.length() - 1) * 0.3));
+    if (Math.abs(cam.near - near) > near * 0.05 || Math.abs(cam.fov - fov) > 0.02 || Math.abs(cam.far - far) > far * 0.02) {
       cam.near = near;
+      cam.far = far;
       cam.fov = fov;
       cam.updateProjectionMatrix();
     }
@@ -2124,19 +2196,24 @@ export function GlobeScene({
       <Sky spin={spin} />
       <Earth />
       <Atmosphere />
-      <Markers launches={launches} spin={spin} />
-      <LiveSites sites={sites} spin={spin} />
-      <BaseMarkers spin={spin} />
-      <ObserverMarker spin={spin} />
-      <Orbits />
-      {tracks.map((track) => (
-        <Trail key={track.id} points={track.points} color={track.color} animate={!reduce && track.id === (selectedId ?? tracks[0]?.id)} />
-      ))}
+      <EarthDetail>
+        <Markers launches={launches} spin={spin} />
+        <LiveSites sites={sites} spin={spin} />
+        <BaseMarkers spin={spin} />
+        <ObserverMarker spin={spin} />
+        <Orbits />
+        {tracks.map((track) => (
+          <Trail key={track.id} points={track.points} color={track.color} animate={!reduce && track.id === (selectedId ?? tracks[0]?.id)} />
+        ))}
+      </EarthDetail>
       <Rig spin={spin} focus={focus} reduce={reduce} follow={Boolean(replayLaunch) && !reduce} />
       <SunBodies spin={spin} />
-      <PadModels />
-      <GeoLabels spin={spin} launches={launches} />
-      {replayLaunch && !reduce ? <MobileReplay launch={replayLaunch} /> : null}
+      <SolarSystem spin={spin} />
+      <EarthDetail>
+        <PadModels />
+        <GeoLabels spin={spin} launches={launches} />
+        {replayLaunch && !reduce ? <MobileReplay launch={replayLaunch} /> : null}
+      </EarthDetail>
     </>
   );
 }

@@ -7,6 +7,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore, type PointerE
 import { getGlobePrefs, hitBase, hitOrbit, setGlobeMode, setOrbitPick, setGridLayer, subscribeGlobePrefs, type GlobeMode, type OrbitPick } from "./globe-prefs";
 import { BASE_PITCH, GlobeScene, MIN_DIST, cloudLayerOn, setCloudLayer, type Spin, camFov } from "./scene";
 import { getTileCredit, subscribeTileCredit } from "./tiles";
+import { getSolarFar, solarView, subscribeSolar } from "./solar";
 import { useLang } from "./i18n";
 
 /** The app's globe (same scene as the iPhone app) with web gestures: drag, pinch and wheel zoom. */
@@ -40,6 +41,7 @@ export default function GlobeStage({
   useLang();
   const prefs = useSyncExternalStore(subscribeGlobePrefs, getGlobePrefs, getGlobePrefs);
   const tileCredit = useSyncExternalStore(subscribeTileCredit, getTileCredit, () => "");
+  const solarFar = useSyncExternalStore(subscribeSolar, getSolarFar, () => false);
   // Battery: stop rendering while the tab is hidden.
   const [awake, setAwake] = useState(true);
   useEffect(() => {
@@ -70,10 +72,13 @@ export default function GlobeStage({
     const d = n >= 2 ? Math.hypot(list[0]!.x - list[1]!.x, list[0]!.y - list[1]!.y) : 0;
     return { n, x, y, d };
   };
-  const clampDist = (value: number) => Math.max(MIN_DIST, Math.min(spin.current.baseDist * 1.12, value));
+  // The widest zoom is the solar-system view (set by the camera rig).
+  const clampDist = (value: number) => Math.max(MIN_DIST, Math.min(spin.current.maxDist ?? spin.current.baseDist * 1.12, value));
   // Zoom scales the altitude (not the distance to the Earth's centre), so it stays controllable down to the pads.
   const zoomBy = (factor: number) => {
-    spin.current.dist = clampDist(1 + (spin.current.dist - 1) * factor);
+    // Bigger button steps out in the solar-system range, where the distances span three orders of magnitude.
+    const step = spin.current.dist > spin.current.baseDist * 1.12 ? Math.pow(factor, 2.2) : factor;
+    spin.current.dist = clampDist(1 + (spin.current.dist - 1) * step);
     spin.current.lastTouch = Date.now();
   };
 
@@ -102,7 +107,7 @@ export default function GlobeStage({
     state.lastTouch = Date.now();
     const height = box.current?.clientHeight || window.innerHeight;
     // Radians per pixel at the front surface, so the globe follows the finger.
-    const perPx = (2 * Math.max(0.001, state.dist - 1) * Math.tan((camFov.value / 2) * (Math.PI / 180))) / Math.max(1, height);
+    const perPx = (2 * Math.max(0.001, Math.min(2.6, state.dist - 1)) * Math.tan((camFov.value / 2) * (Math.PI / 180))) / Math.max(1, height);
     const dYaw = -(g.x - prev.x) * perPx;
     const dPitch = -(g.y - prev.y) * perPx;
     state.yaw += dYaw;
@@ -111,7 +116,7 @@ export default function GlobeStage({
     const nowMs = Date.now();
     const dt = Math.max(8, nowMs - lastMoveAt.current) / 1000;
     if (g.n === 1 && lastMoveAt.current && dt < 0.1) {
-      const cap = 4 * Math.max(0.02, state.dist - 1);
+      const cap = 4 * Math.max(0.02, Math.min(2.6, state.dist - 1));
       state.vYaw = Math.max(-cap, Math.min(cap, state.vYaw * 0.4 + (dYaw / dt) * 0.6));
       state.vPitch = Math.max(-cap, Math.min(cap, state.vPitch * 0.4 + (dPitch / dt) * 0.6));
     } else {
@@ -128,8 +133,9 @@ export default function GlobeStage({
       const rect = box.current?.getBoundingClientRect();
       const x = rect ? event.clientX - rect.left : 0;
       const y = rect ? event.clientY - rect.top : 0;
-      const id = rect ? hitBase(x, y, event.pointerType === "mouse" ? 16 : 26) : null;
-      const orbit = rect && !id ? hitOrbit(x, y, event.pointerType === "mouse" ? 20 : 34) : null;
+      const pickable = solarView.s < 0.12;
+      const id = rect && pickable ? hitBase(x, y, event.pointerType === "mouse" ? 16 : 26) : null;
+      const orbit = rect && pickable && !id ? hitOrbit(x, y, event.pointerType === "mouse" ? 20 : 34) : null;
       if (id && onBaseTap) onBaseTap(id);
       else if (orbit) {
         setOrbitPick(orbit);
@@ -172,7 +178,13 @@ export default function GlobeStage({
       >
         <GlobeScene launches={launches} selectedId={selectedId} focusId={focusId} spin={spin} reduce={reduce} replayLaunch={replayLaunch} sites={sites} baseId={prefs.mode === "bases" ? prefs.base : null} />
       </Canvas>
-      {tileCredit ? (
+      {solarFar ? (
+        <div className="pointer-events-none absolute right-3 top-[78px] max-w-[240px] rounded-md bg-ink/60 px-2 py-1 text-right text-[11px] leading-tight text-mist/90 md:right-5">
+          <div className="font-semibold uppercase tracking-wide text-cyan">{tx("Not to scale")}</div>
+          <div className="text-[10px] text-mist/80">{tx("Distances compressed, planets enlarged")}</div>
+        </div>
+      ) : null}
+      {tileCredit && !solarFar ? (
         <div className="pointer-events-none absolute right-3 top-[78px] max-w-[240px] rounded-md bg-ink/60 px-2 py-1 text-right text-[10px] leading-tight text-mist/90 md:right-5">{tileCredit}</div>
       ) : null}
       <div className="absolute left-3 top-[76px] flex flex-col gap-2 md:left-5" onPointerDown={(event) => event.stopPropagation()}>

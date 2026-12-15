@@ -8,6 +8,7 @@ import { getGlobePrefs, hitBase, hitOrbit, setGlobeMode, setOrbitPick, setGridLa
 import { FallbackGlobe } from "./fallback-globe";
 import { BASE_PITCH, GlobeScene, MIN_DIST, camFov, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
 import { getTileCredit, subscribeTileCredit } from "./tiles";
+import { getSolarFar, solarView, subscribeSolar } from "./solar";
 import { useLang } from "../i18n";
 
 // Device RAM for the texture tier (expo-device ships in Expo Go); ignored if the module is unavailable.
@@ -115,10 +116,13 @@ export function GlobeView({
   // Zoom scales the altitude (not the distance to the Earth's centre), so it stays controllable down to the pads.
   const zoomBy = (factor: number) => {
     const state = spin.current;
-    state.dist = Math.max(MIN_DIST, Math.min(state.baseDist * 1.12, 1 + (state.dist - 1) * factor));
+    // Bigger button steps out in the solar-system range, where the distances span three orders of magnitude.
+    const step = state.dist > state.baseDist * 1.12 ? Math.pow(factor, 2.2) : factor;
+    state.dist = Math.max(MIN_DIST, Math.min(state.maxDist ?? state.baseDist * 1.12, 1 + (state.dist - 1) * step));
     state.lastTouch = Date.now();
   };
   const tileCredit = useSyncExternalStore(subscribeTileCredit, getTileCredit, getTileCredit);
+  const solarFar = useSyncExternalStore(subscribeSolar, getSolarFar, getSolarFar);
   // Battery: stop rendering while the app is in the background.
   const [awake, setAwake] = useState(AppState.currentState !== "background");
   useEffect(() => {
@@ -168,7 +172,7 @@ export function GlobeView({
       state.dragging = true;
       state.lastTouch = Date.now();
       // Radians of globe rotation per screen pixel at the front surface; the globe follows the fingers.
-      const perPx = (2 * Math.max(0.001, state.dist - 1) * Math.tan((camFov.value / 2) * (Math.PI / 180))) / Math.max(1, height);
+      const perPx = (2 * Math.max(0.001, Math.min(2.6, state.dist - 1)) * Math.tan((camFov.value / 2) * (Math.PI / 180))) / Math.max(1, height);
       const dYaw = -(g.x - prev.x) * perPx;
       const dPitch = -(g.y - prev.y) * perPx;
       state.yaw += dYaw;
@@ -176,7 +180,7 @@ export function GlobeView({
       const nowMs = Date.now();
       const dt = Math.max(8, nowMs - lastMoveAt) / 1000;
       if (g.n === 1 && lastMoveAt && dt < 0.1) {
-        const cap = 4 * Math.max(0.02, state.dist - 1);
+        const cap = 4 * Math.max(0.02, Math.min(2.6, state.dist - 1));
         state.vYaw = Math.max(-cap, Math.min(cap, state.vYaw * 0.4 + (dYaw / dt) * 0.6));
         state.vPitch = Math.max(-cap, Math.min(cap, state.vPitch * 0.4 + (dPitch / dt) * 0.6));
       } else {
@@ -185,7 +189,7 @@ export function GlobeView({
       }
       lastMoveAt = nowMs;
       if (g.n >= 2 && g.d > 1 && prev.d > 1) {
-        state.dist = Math.max(MIN_DIST, Math.min(state.baseDist * 1.12, 1 + (state.dist - 1) * (prev.d / g.d)));
+        state.dist = Math.max(MIN_DIST, Math.min(state.maxDist ?? state.baseDist * 1.12, 1 + (state.dist - 1) * (prev.d / g.d)));
       }
       gesture.current = g;
     };
@@ -212,8 +216,9 @@ export function GlobeView({
         const quick = Date.now() - touchStart.current < 450 && Math.hypot(gesture.dx, gesture.dy) < 10;
         touchStart.current = 0;
         if (quick) {
-          const id = hitBase(gesture.x0, gesture.y0);
-          const orbit = id ? null : hitOrbit(gesture.x0, gesture.y0);
+          const pickable = solarView.s < 0.12;
+          const id = pickable ? hitBase(gesture.x0, gesture.y0) : null;
+          const orbit = id || !pickable ? null : hitOrbit(gesture.x0, gesture.y0);
           if (id && baseTapRef.current) baseTapRef.current(id);
           else if (orbit) {
             tap("select");
@@ -255,7 +260,13 @@ export function GlobeView({
             {tx(MODES.find((mode) => mode.id === prefs.mode)?.label ?? "").toUpperCase()}
           </Text>
         </Animated.View>
-        {tileCredit ? (
+        {solarFar ? (
+          <Text pointerEvents="none" numberOfLines={3} style={[styles.credit, { top: zoomTop + 2 }]}>
+            <Text style={styles.scaleNote}>{tx("Not to scale").toUpperCase()}</Text>
+            {"\n"}
+            {tx("Distances compressed, planets enlarged")}
+          </Text>
+        ) : tileCredit ? (
           <Text pointerEvents="none" numberOfLines={7} style={[styles.credit, { top: zoomTop + 2 }]}>
             {tileCredit}
           </Text>
@@ -324,6 +335,7 @@ const styles = StyleSheet.create({
   modeTagText: { fontSize: 11, fontWeight: "800", letterSpacing: 1.6 },
   stage: { overflow: "hidden", backgroundColor: "#03060c" },
   credit: { position: "absolute", right: 10, maxWidth: 230, paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, backgroundColor: "rgba(3,6,12,0.6)", color: "rgba(214,232,242,0.8)", fontSize: 9, lineHeight: 12, textAlign: "right" },
+  scaleNote: { color: "#7ef0ff", fontSize: 10, fontWeight: "700", letterSpacing: 0.6 },
   zoom: { position: "absolute", left: 14, gap: 8 },
   zoomButton: {
     width: 36,

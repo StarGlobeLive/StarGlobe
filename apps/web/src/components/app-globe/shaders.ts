@@ -725,3 +725,67 @@ export const ribbonFragment = /* glsl */ `
     gl_FragColor = vec4(uColor, a);
   }
 `;
+
+/** Solar-system overview planets: simple sun-lit spheres with optional latitude bands (no textures). */
+export const planetVertex = /* glsl */ `
+  varying vec3 vN;
+  varying vec3 vW;
+  varying vec3 vLocal;
+  void main() {
+    vLocal = normalize(position);
+    vec4 world = modelMatrix * vec4(position, 1.0);
+    vW = world.xyz;
+    vN = normalize(mat3(modelMatrix) * normal);
+    gl_Position = projectionMatrix * viewMatrix * world;
+  }
+`;
+
+export const planetFragment = /* glsl */ `
+  precision highp float;
+  uniform vec3 uColor;
+  uniform vec3 uColor2;
+  uniform vec3 uSunPos;
+  uniform float uBands;
+  uniform float uAlpha;
+  uniform float uSeed;
+  varying vec3 vN;
+  varying vec3 vW;
+  varying vec3 vLocal;
+  void main() {
+    vec3 L = normalize(uSunPos - vW);
+    float lit = max(dot(normalize(vN), L), 0.0);
+    float lat = vLocal.z;
+    float band = sin(lat * 18.0 + uSeed) * 0.5 + sin(lat * 41.0 + uSeed * 2.3) * 0.3;
+    float speck = sin(vLocal.x * 23.0 + uSeed) * sin(vLocal.z * 19.0 - uSeed) * sin(vLocal.y * 17.0);
+    float mixK = clamp(0.5 + uBands * band + (1.0 - uBands) * 0.35 * speck, 0.0, 1.0);
+    vec3 base = mix(uColor, uColor2, mixK);
+    vec3 col = base * (0.06 + 1.05 * lit);
+    gl_FragColor = vec4(col, uAlpha);
+  }
+`;
+
+/** Round, constant-size dots that keep every planet findable at the widest solar-system zoom. */
+export const solarDotVertex = /* glsl */ `
+  attribute vec3 aColor;
+  attribute float aSize;
+  uniform float uPixel;
+  varying vec3 vColor;
+  void main() {
+    vColor = aColor;
+    gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
+    gl_PointSize = aSize * uPixel;
+  }
+`;
+
+export const solarDotFragment = /* glsl */ `
+  precision highp float;
+  uniform float uAlpha;
+  varying vec3 vColor;
+  void main() {
+    vec2 p = gl_PointCoord * 2.0 - 1.0;
+    float r2 = dot(p, p);
+    if (r2 > 1.0) discard;
+    float a = ((1.0 - smoothstep(0.55, 1.0, r2)) * 0.85 + exp(-r2 * 6.0) * 0.5) * uAlpha;
+    gl_FragColor = vec4(vColor, a);
+  }
+`;
