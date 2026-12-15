@@ -16,7 +16,7 @@ import { getGlobePrefs, getOrbitPick, setOrbitPick, setSelectedBase, subscribeGl
 import { OrbitCard } from "./sky-card";
 import { armReplay, getReplaySnapshot, replayClock, seekReplay, stopReplay, subscribeReplay, type ReplaySpeed } from "./replay-clock";
 
-export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/938f781f-5237-4bad-82bd-ab6799f2e8e1";
+export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/535702f6-7934-436c-8622-3afd30f8627d";
 
 const GlobeStage = dynamic(() => import("./globe-stage"), {
   ssr: false,
