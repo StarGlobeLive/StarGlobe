@@ -53,7 +53,7 @@ export const nextFlightReadiness: ReadinessPlan = {
   net: "2026-12-20",
   site: "Starbase, Texas",
   checked: "2026-12-14",
-  note: "NET 20 Dec 2026 from Starbase (planned at first for Florida's LC-39A; Booster 24 went to Florida for the first launch there instead). The pad is reported as Pad 2. FAA airspace notices cover 16 to 22 Dec, but those are hazard windows, not a launch time.",
+  note: "NET 20 Dec 2026 from Starbase (planned at first for Florida's LC-39A; Booster 24 went to Florida for the first launch there instead). The pad is reported as Pad 2. FAA airspace notice A4607/26 (14 Dec) covers 20 to 22 Dec and 4 to 7 Jan 2027, but those are hazard windows, not a launch time.",
   milestones: [
     { id: "assign", category: "vehicle", label: "Booster 23 and Ship 43 assigned", date: "2026-10-09", status: "done", detail: "NASASpaceflight reported the pair for Flight 16.", source: DESK },
     { id: "b-cryo", category: "test", label: "Booster cryo proof test", date: "2026-10-15", status: "done", detail: "B23 cryo-tested at Massey's (only one proof run reported).", source: WIKI16 },
@@ -63,7 +63,7 @@ export const nextFlightReadiness: ReadinessPlan = {
     { id: "b-closure", category: "closure", label: "Beach and Highway 4 closure for the static fire", date: "2026-12-11", status: "done", detail: "City of Starbase Mayor's Order 2026-27 (amended) closed Boca Chica Beach and Highway 4 on 11 Dec.", source: DESK_CLOSURES },
     { id: "b-static", category: "test", label: "Booster static fire (33 engines)", date: "2026-12-11", status: "done", detail: "Full-duration static fire on Pad 2.", source: WIKI16 },
     { id: "b-rollback", category: "vehicle", label: "Booster back in Mega Bay 1 for final checkouts", date: "2026-12-12", status: "done", detail: "Lifted off the mount on 12 Dec; flight termination system install and final checkouts reported by NASASpaceflight on 13 Dec.", source: DESK },
-    { id: "notam-launch", category: "regulatory", label: "Launch airspace hazard notices (NOTAM)", date: "2026-12-08", status: "done", detail: "FAA NOTAM A4529/26 (Havana FIR): launch from Boca Chica, 16–22 Dec, daily 21:00–22:55 UTC.", source: DESK },
+    { id: "notam-launch", category: "regulatory", label: "Launch airspace hazard notices (NOTAM)", date: "2026-12-14", status: "done", detail: "FAA NOTAM A4607/26 (Havana FIR, issued 14 Dec) replaces A4573/26: Boca Chica hazard area, 20–22 Dec and 4–7 Jan 2027 (backup dates), daily 21:00–22:55 UTC.", source: DESK },
     { id: "notam-reentry", category: "regulatory", label: "Re-entry contingency notices", date: "2026-12-13", status: "done", detail: "Hawaii (P6288/26), Tahiti (A1601/26) and Mauritius/Indian Ocean (A0119/26) danger areas filed for Flight 16.", source: DESK },
     { id: "faa-licence", category: "regulatory", label: "FAA licence / modification for Flight 16", date: null, status: "unknown", detail: "No public FAA licence action naming Flight 16 found. Earlier flights flew under SpaceX's existing Starship licence.", source: { label: "FAA: SpaceX Starship", url: "https://www.faa.gov/space/stakeholder_engagement/spacex_starship" } },
     { id: "marine", category: "regulatory", label: "Marine hazard notices (USCG / NGA)", date: null, status: "unknown", detail: "No Coast Guard notice to mariners or NGA navigational warning for Flight 16 seen yet.", source: DESK },
