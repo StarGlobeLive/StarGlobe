@@ -44,6 +44,7 @@ export interface ReadinessPlan {
 const DESK: HubLink = { label: "Starship Desk: Flight 16 readiness", url: "https://starshipdesk.com/readiness/" };
 const WIKI16: HubLink = { label: "Wikipedia: Starship flight 16", url: "https://en.wikipedia.org/wiki/Starship_flight_16" };
 const CLOSURES: HubLink = { label: "City of Starbase: beach and road access", url: "https://www.starbase.texas.gov/beach-road-access" };
+const SPACEX16: HubLink = { label: "SpaceX: Starship Flight 16", url: "https://www.spacex.com/launches/starship-flight-16" };
 const DESK_CLOSURES: HubLink = { label: "Starship Desk: Starbase closures", url: "https://starshipdesk.com/closures/" };
 
 export const nextFlightReadiness: ReadinessPlan = {
@@ -52,7 +53,7 @@ export const nextFlightReadiness: ReadinessPlan = {
   ship: "S43",
   net: "2026-12-20",
   site: "Starbase, Texas",
-  checked: "2026-12-14",
+  checked: "2026-12-16",
   note: "NET 20 Dec 2026 from Starbase (planned at first for Florida's LC-39A; Booster 24 went to Florida for the first launch there instead). The pad is reported as Pad 2. FAA airspace notice A4607/26 (14 Dec) covers 20 to 22 Dec and 4 to 7 Jan 2027, but those are hazard windows, not a launch time.",
   milestones: [
     { id: "assign", category: "vehicle", label: "Booster 23 and Ship 43 assigned", date: "2026-10-09", status: "done", detail: "NASASpaceflight reported the pair for Flight 16.", source: DESK },
@@ -65,12 +66,12 @@ export const nextFlightReadiness: ReadinessPlan = {
     { id: "b-rollback", category: "vehicle", label: "Booster back in Mega Bay 1 for final checkouts", date: "2026-12-12", status: "done", detail: "Lifted off the mount on 12 Dec; flight termination system install and final checkouts reported by NASASpaceflight on 13 Dec.", source: DESK },
     { id: "notam-launch", category: "regulatory", label: "Launch airspace hazard notices (NOTAM)", date: "2026-12-14", status: "done", detail: "FAA NOTAM A4607/26 (Havana FIR, issued 14 Dec) replaces A4573/26: Boca Chica hazard area, 20–22 Dec and 4–7 Jan 2027 (backup dates), daily 21:00–22:55 UTC.", source: DESK },
     { id: "notam-reentry", category: "regulatory", label: "Re-entry contingency notices", date: "2026-12-13", status: "done", detail: "Hawaii (P6288/26), Tahiti (A1601/26) and Mauritius/Indian Ocean (A0119/26) danger areas filed for Flight 16.", source: DESK },
-    { id: "faa-licence", category: "regulatory", label: "FAA licence / modification for Flight 16", date: null, status: "unknown", detail: "No public FAA licence action naming Flight 16 found. Earlier flights flew under SpaceX's existing Starship licence.", source: { label: "FAA: SpaceX Starship", url: "https://www.faa.gov/space/stakeholder_engagement/spacex_starship" } },
-    { id: "marine", category: "regulatory", label: "Marine hazard notices (USCG / NGA)", date: null, status: "unknown", detail: "No Coast Guard notice to mariners or NGA navigational warning for Flight 16 seen yet.", source: DESK },
+    { id: "faa-licence", category: "regulatory", label: "FAA licence / modification for Flight 16", date: "2026-12-14", status: "done", detail: "FAA licence VOL 23-129 Rev. 11.0, issued and effective 14 Dec 2026; NASASpaceflight, Spaceflight Now and SpaceNotices reported on 15 Dec that it is the Flight 16 licence modification.", source: DESK },
+    { id: "marine", category: "regulatory", label: "Marine hazard notices (USCG / NGA)", date: "2026-12-15", status: "done", detail: "Local notices to mariners for Flight 16, including Ship 43's catch attempt, and navigational warnings for the launch and the Indian Ocean and Hawaii contingency re-entry areas were reported by SpaceNotices on 15 Dec.", source: DESK },
     { id: "stack", category: "pad", label: "Ship rollout and full stack on Pad 2", date: null, status: "pending", detail: "S43 is in Mega Bay 2; not yet rolled to the pad.", source: DESK },
     { id: "wdr", category: "test", label: "Wet dress rehearsal / propellant load", date: null, status: "pending", detail: "None reported for Flight 16.", source: DESK },
     { id: "launch-closure", category: "closure", label: "Launch-day beach and road closure order", date: null, status: "pending", detail: "No closure order for the launch yet; Boca Chica Beach was open when checked.", source: CLOSURES },
-    { id: "launch", category: "launch", label: "Launch", date: "2026-12-20", status: "pending", detail: "No earlier than 20 Dec 2026. No launch window announced.", source: WIKI16 },
+    { id: "launch", category: "launch", label: "Launch", date: "2026-12-20", status: "pending", detail: "No earlier than 20 Dec 2026; SpaceX lists a 75-minute window opening at 3:00 p.m. CT (21:00 UTC), with backup attempts on 21 and 22 Dec and from 4 Jan 2027.", source: SPACEX16 },
   ],
 };
 
