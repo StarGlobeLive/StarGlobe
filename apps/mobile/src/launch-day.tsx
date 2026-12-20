@@ -118,7 +118,7 @@ function shortDuration(sec: number) {
 const KIND_COLOR: Record<LaunchDayKind, string> = { go: C.green, hold: C.amber, scrub: C.red, tbc: C.dim, liftoff: C.warm, done: C.dim };
 
 /** Slim launch-day banner (watched launches and Starship flights within a day): GO / HOLD / SCRUB / LIFTOFF. */
-export function LaunchDayBanner({ launches, top, onOpen }: { launches: LaunchSummary[]; top: number; onOpen: (launch: LaunchSummary) => void }) {
+export function LaunchDayBanner({ launches, top = 0, onOpen }: { launches: LaunchSummary[]; top?: number; onOpen: (launch: LaunchSummary) => void }) {
   const prefs = useReminderPrefs();
   const now = useNow(1000);
   const [memory, setMemory] = useState<Record<string, NetMemory>>({});
@@ -153,7 +153,7 @@ export function LaunchDayBanner({ launches, top, onOpen }: { launches: LaunchSum
     const isOrbital = mc.phase === "orbital";
     const orb = isOrbital ? orbitalMissionProgress(mc.tSec) : null;
     return (
-      <View pointerEvents="box-none" style={[styles.bannerWrap, { top }]}>
+      <View pointerEvents="box-none" style={[styles.bannerWrap, top > 0 ? { marginTop: top } : null]}>
         <View style={[styles.mcBanner, isOrbital && styles.mcBannerOrbital]}>
           <Pressable accessibilityRole="button" onPress={() => onOpen(mc.launch)} style={{ flex: 1 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -195,7 +195,7 @@ export function LaunchDayBanner({ launches, top, onOpen }: { launches: LaunchSum
               ? LAUNCH_DAY_TEXT.doneDetail
               : countdownText(launch, now);
   return (
-    <View pointerEvents="box-none" style={[styles.bannerWrap, { top }]}>
+    <View pointerEvents="box-none" style={[styles.bannerWrap, top > 0 ? { marginTop: top } : null]}>
       <Pressable accessibilityRole="button" accessibilityLabel={`${LAUNCH_DAY_TEXT.bannerKicker}: ${missionShortName(launch.name)}, ${label}`} onPress={() => onOpen(launch)} style={styles.banner}>
         <Text style={styles.kicker}>{LAUNCH_DAY_TEXT.bannerKicker}</Text>
         <Text style={[styles.state, { color: KIND_COLOR[kind], borderColor: KIND_COLOR[kind] }]}>{label}</Text>
@@ -214,7 +214,7 @@ const styles = StyleSheet.create({
   notifyText: { color: C.cyan, fontSize: 14, fontWeight: "600" },
   badge: { color: C.warm, fontSize: 10, letterSpacing: 1, borderWidth: StyleSheet.hairlineWidth, borderColor: C.warm, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 1, overflow: "hidden" },
   caption: { color: C.dim, fontSize: 11, marginTop: 4, textAlign: "center" },
-  bannerWrap: { position: "absolute", left: 62, right: 62, alignItems: "center" },
+  bannerWrap: { width: "100%", alignItems: "center" },
   banner: { flexDirection: "row", alignItems: "center", gap: 6, maxWidth: "100%", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: "rgba(7,14,27,0.86)", borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(143,227,255,0.35)" },
   kicker: { color: C.warm, fontSize: 9, letterSpacing: 1.4, fontWeight: "700" },
   state: { fontSize: 10, fontWeight: "800", letterSpacing: 1, borderWidth: 1, borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1, overflow: "hidden" },

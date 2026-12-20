@@ -148,10 +148,9 @@ export function livePhaseAt(
 ): LivePhase | null {
   if (!hasPreciseNet(launch)) return null;
   const abbrev = launch.status?.abbrev ?? "";
-  if (abbrev === "Failure" || abbrev === "Partial Failure" || abbrev === "TBD") return null;
+  if (abbrev === "Failure" || abbrev === "Partial Failure" || abbrev === "TBD" || abbrev === "TBC" || abbrev === "Hold") return null;
   const t = liveTSec(launch, now);
   if (t >= PRELAUNCH_START_SEC && t < LIVE_START_SEC) return "prelaunch";
-  if (abbrev === "Hold") return null;
   if (t >= LIVE_START_SEC && t <= LIVE_END_SEC) return "ascent";
   if (t > LIVE_END_SEC && t <= ORBITAL_END_SEC && abbrev !== "Success" && isOrbitalStarship(launch)) return "orbital";
   return null;

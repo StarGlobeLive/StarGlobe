@@ -93,7 +93,7 @@ function CountdownPill({ launch, onOpen }: { launch: LaunchSummary | null; onOpe
   const info = tickerInfo(launch, now);
   const glow = { textShadow: "0 0 14px rgba(255,40,70,0.9), 0 0 3px rgba(255,68,87,0.8)" };
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-2 z-30 flex justify-center px-16">
+    <div className="pointer-events-none flex w-full justify-center">
       <button type="button" onClick={onOpen} aria-label={t("Open the next launch")} data-ui="countdown-pill" className="pointer-events-auto flex max-w-full flex-col items-center">
         <span className="hollywood-title text-[15px] sm:text-[17px]">{t("NEXT LAUNCH")}</span>
         {info.digits ? (
@@ -216,6 +216,36 @@ export function AppQrBlock() {
 
 export function AppExperience({ launches: initial, world = [] }: { launches: LaunchSummary[]; flights?: FlightCard[]; world?: LaunchSummary[] }) {
   const [launches, setLaunches] = useState<LaunchSummary[]>(initial);
+  const [liveWorld, setLiveWorld] = useState<LaunchSummary[]>(world);
+  useEffect(() => {
+    setLiveWorld(world);
+  }, [world]);
+  useEffect(() => {
+    let alive = true;
+    const sync = () => {
+      fetch("/api/starbase")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { launch?: { id: string; slug: string; net: string; netPrecision: string; status: LaunchSummary["status"]; webcastLive: boolean } | null } | null) => {
+          const s = data?.launch;
+          if (!alive || !s) return;
+          const patch = (list: LaunchSummary[]) =>
+            list.map((item) =>
+              item.id === s.id || item.slug === s.slug
+                ? { ...item, net: s.net, netPrecision: s.netPrecision, status: s.status, webcastLive: s.webcastLive }
+                : item,
+            );
+          setLaunches(patch);
+          setLiveWorld(patch);
+        })
+        .catch(() => undefined);
+    };
+    sync();
+    const id = window.setInterval(sync, 120_000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, []);
   const [tab, setTab] = useState<TabId | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<LaunchSummary | null>(null);
@@ -230,7 +260,7 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
   useEffect(() => {
     let cancelled = false;
     // The last good catalog is kept in localStorage so the countdown still works offline.
-    fetch("/api/catalog")
+    fetch("/api/catalog?scope=globe")
       .then((response) => response.json())
       .then((catalog: { launches?: LaunchSummary[] }) => {
         if (!cancelled && Array.isArray(catalog.launches) && catalog.launches.length) {
@@ -363,15 +393,19 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
       <Link href="/" className="absolute left-3 top-3 z-30 font-mono text-[10px] tracking-[0.32em] text-cyan/80 md:left-5">
         STARGLOBE
       </Link>
-      {live ? <LiveHud launch={live.launch} sim={live.sim} onClose={stopLive} /> : <CountdownPill launch={nextLaunch} onOpen={() => setTab("next")} />}
-      {live ? null : (
-        <LaunchDayBanner
-          launches={world.length ? world : launches}
-          onOpen={(launch) => {
-            setDetail(launch);
-            setTab("launches");
-          }}
-        />
+      {live ? (
+        <LiveHud launch={live.launch} sim={live.sim} onClose={stopLive} />
+      ) : (
+        <div className="pointer-events-none absolute inset-x-0 top-2 z-30 flex flex-col items-center gap-2 px-16">
+          <CountdownPill launch={nextLaunch} onOpen={() => setTab("next")} />
+          <LaunchDayBanner
+            launches={liveWorld.length ? liveWorld : launches}
+            onOpen={(launch) => {
+              setDetail(launch);
+              setTab("launches");
+            }}
+          />
+        </div>
       )}
       {orbitPick && !live && !preview && !tab ? <OrbitCard id={orbitPick} onClose={() => setOrbitPick(null)} /> : null}
       {globePrefs.mode === "bases" && !live && !preview && !tab && !orbitPick ? <BaseCard baseId={globePrefs.base} /> : null}

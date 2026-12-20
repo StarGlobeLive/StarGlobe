@@ -12,7 +12,7 @@ export async function GET(request: Request) {
       .map((launch) => slimLaunch(launch, true));
     return Response.json(
       { fetchedAt: catalog.fetchedAt, source: catalog.source, launches },
-      { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=900" } },
+      { headers: { "Cache-Control": "public, s-maxage=120, stale-while-revalidate=300" } },
     );
   }
   if (scope === "upcoming") {

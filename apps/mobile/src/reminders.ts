@@ -43,6 +43,8 @@ export function notificationsSupported() {
 }
 
 export function canRemind(launch: LaunchSummary, now = Date.now()) {
+  const abbrev = launch.status?.abbrev ?? "";
+  if (abbrev === "Hold" || abbrev === "TBD" || abbrev === "Failure" || abbrev === "Partial Failure") return false;
   return preciseForAlerts(launch) && isUpcoming(launch, now);
 }
 

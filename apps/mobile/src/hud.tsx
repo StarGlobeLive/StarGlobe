@@ -75,7 +75,7 @@ function SilverTitle({ sweepX }: { sweepX: Animated.AnimatedInterpolation<number
 }
 
 /** 24-style "NEXT LAUNCH" ticker: glowing segmented T- clock over a red info window. */
-export function CountdownPill({ launch, top, onPress }: { launch: LaunchSummary | null; top: number; onPress: () => void }) {
+export function CountdownPill({ launch, top = 0, onPress }: { launch: LaunchSummary | null; top?: number; onPress: () => void }) {
   const now = useNow();
   // Slow Hollywood light sweep across the gold "NEXT LAUNCH" title.
   const sweep = useRef(new Animated.Value(0)).current;
@@ -94,7 +94,7 @@ export function CountdownPill({ launch, top, onPress }: { launch: LaunchSummary 
   const info = tickerInfo(launch, now);
   return (
     // Side padding keeps the bell (left) and Expo Go's floating gear button (right) clear of the ticker.
-    <View style={[styles.pillWrap, { top: top + 4 }]} pointerEvents="box-none">
+    <View style={[styles.pillWrap, top > 0 ? { marginTop: top } : null]} pointerEvents="box-none">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t("Open the next launch")}
@@ -341,7 +341,7 @@ export const hudStyles = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
-  pillWrap: { position: "absolute", left: 60, right: 80, alignItems: "center", zIndex: 50 },
+  pillWrap: { width: "100%", alignItems: "center" },
   tk: { maxWidth: "100%", alignItems: "center" },
   tkTitleSvg: { marginBottom: -2 },
   tkDigitsBox: { alignItems: "center", justifyContent: "center", marginTop: 1 },

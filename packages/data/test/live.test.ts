@@ -124,6 +124,8 @@ test("3-phase Mission Control detects prelaunch, ascent, and orbital Starship ph
   assert.equal(livePhaseAt(f16, t0 + 120_000), "ascent");
   assert.equal(livePhaseAt(f16, t0 + 3 * 3600_000), "orbital");
   assert.equal(livePhaseAt(f16, t0 - 4 * 3600_000), null);
+  // TBC stands down Mission Control after a scrub
+  assert.equal(livePhaseAt({ ...f16, status: { id: 8, name: "To Be Confirmed", abbrev: "TBC" } }, t0 - 600_000), null);
   const mc = pickMissionControlLaunch([f16], t0 - 1800_000);
   assert.equal(mc?.phase, "prelaunch");
   const orb = orbitalMissionProgress(5 * 3600);

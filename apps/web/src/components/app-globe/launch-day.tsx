@@ -218,7 +218,7 @@ export function LaunchDayBanner({ launches, onOpen }: { launches: LaunchSummary[
     if (mc.phase === "orbital") {
       const orb = orbitalMissionProgress(mc.tSec);
       return (
-        <div className="pointer-events-none absolute inset-x-0 top-[52px] z-30 flex justify-center px-3 sm:px-16" data-ui="mission-control-banner">
+        <div className="pointer-events-none flex w-full justify-center" data-ui="mission-control-banner">
           <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-2xl border border-cyan/45 bg-[rgba(5,12,22,0.88)] px-3 py-1.5 shadow-[0_0_24px_rgba(0,0,0,0.55)] backdrop-blur-xl">
             <span className="h-2 w-2 animate-pulse rounded-full bg-cyan" />
             <span className="font-mono text-[9px] font-bold tracking-[0.2em] text-cyan">{orb.phaseLabel}</span>
@@ -241,7 +241,7 @@ export function LaunchDayBanner({ launches, onOpen }: { launches: LaunchSummary[
       );
     }
     return (
-      <div className="pointer-events-none absolute inset-x-0 top-[52px] z-30 flex justify-center px-3 sm:px-16" data-ui="mission-control-banner">
+      <div className="pointer-events-none flex w-full justify-center" data-ui="mission-control-banner">
         <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-2xl border border-warm/50 bg-[rgba(5,12,22,0.88)] px-3 py-1.5 shadow-[0_0_24px_rgba(0,0,0,0.55)] backdrop-blur-xl">
           <span className="h-2 w-2 animate-pulse rounded-full bg-warm" />
           <span className="font-mono text-[9px] font-bold tracking-[0.2em] text-warm">MISSION CONTROL</span>
@@ -278,7 +278,7 @@ export function LaunchDayBanner({ launches, onOpen }: { launches: LaunchSummary[
               ? LAUNCH_DAY_TEXT.doneDetail
               : countdown(launch, now);
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-[52px] z-30 flex justify-center px-16" data-ui="launch-day-banner">
+    <div className="pointer-events-none flex w-full justify-center" data-ui="launch-day-banner">
       <button
         type="button"
         onClick={() => onOpen(launch)}

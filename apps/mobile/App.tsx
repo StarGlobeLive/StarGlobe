@@ -89,8 +89,38 @@ export default function App() {
   const [refresh, setRefresh] = useState(0);
   const lastRefresh = useRef(Date.now());
   useEffect(() => {
+    const id = setInterval(() => {
+      lastRefresh.current = Date.now();
+      setRefresh((value) => value + 1);
+    }, 120_000);
+    return () => clearInterval(id);
+  }, []);
+  // Reconcile Starship net/status from /api/starbase so scrubs & T-0 shifts reflect immediately.
+  useEffect(() => {
+    let alive = true;
+    fetch(`${API}/api/starbase`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { launch?: { id: string; slug: string; net: string; netPrecision: string; status: LaunchSummary["status"]; webcastLive: boolean } | null } | null) => {
+        const liveStarship = data?.launch;
+        if (!alive || !liveStarship) return;
+        setLaunches((prev) => {
+          const next = prev.map((item) =>
+            item.id === liveStarship.id || item.slug === liveStarship.slug
+              ? { ...item, net: liveStarship.net, netPrecision: liveStarship.netPrecision, status: liveStarship.status, webcastLive: liveStarship.webcastLive }
+              : item,
+          );
+          AsyncStorage.setItem(CATALOG_CACHE, JSON.stringify(next)).catch(() => undefined);
+          return next;
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [refresh]);
+  useEffect(() => {
     const sub = AppState.addEventListener("change", (next) => {
-      if (next === "active" && Date.now() - lastRefresh.current > 5 * 60_000) {
+      if (next === "active" && Date.now() - lastRefresh.current > 60_000) {
         lastRefresh.current = Date.now();
         setRefresh((value) => value + 1);
       }
@@ -276,18 +306,19 @@ export default function App() {
       <Text pointerEvents="none" style={[styles.legal, { bottom: tabBottom + TAB_BAR_HEIGHT + 4 }]}>
         {t("STARGLOBE · Unofficial fan project, not affiliated with SpaceX")}
       </Text>
-      {live ? null : <CountdownPill launch={nextLaunch} top={insets.top} onPress={() => { setPreview(null); setTab("next"); }} />}
       {live ? null : (
-        <LaunchDayBanner
-          launches={safeLaunches}
-          top={insets.top + 54}
-          onOpen={(launch) => {
-            setPreview(null);
-            setOrbitPick(null);
-            setDetail(launch);
-            setTab("launches");
-          }}
-        />
+        <View pointerEvents="box-none" style={[styles.topStack, { top: insets.top + 4 }]}>
+          <CountdownPill launch={nextLaunch} onPress={() => { setPreview(null); setTab("next"); }} />
+          <LaunchDayBanner
+            launches={safeLaunches}
+            onOpen={(launch) => {
+              setPreview(null);
+              setOrbitPick(null);
+              setDetail(launch);
+              setTab("launches");
+            }}
+          />
+        </View>
       )}
       <View style={[styles.bell, { top: insets.top + 6 }]} pointerEvents="box-none">
         <RoundButton icon={tab === "alerts" ? "notifications" : "notifications-outline"} label={t("Alerts")} onPress={() => toggle("alerts")} />
@@ -364,6 +395,7 @@ export default function App() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: "#03060c", overflow: "hidden" },
-  bell: { position: "absolute", left: 14, zIndex: 50 },
+  topStack: { position: "absolute", left: 60, right: 64, alignItems: "center", gap: 8, zIndex: 50 },
+  bell: { position: "absolute", left: 14, zIndex: 51 },
   legal: { position: "absolute", alignSelf: "center", color: "rgba(147,176,196,0.55)", fontSize: 10, letterSpacing: 0.5 },
 });
