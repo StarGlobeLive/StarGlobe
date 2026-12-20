@@ -191,3 +191,127 @@ export function solarSnapshot(ms: number): SolarSnapshot {
   }
   return { ms, helio, scene, sun: { x: -earth.x, y: -earth.y, z: -earth.z } };
 }
+
+const AU_KM = 149_597_870.7;
+const C_KMS = 299_792.458;
+
+export interface MarsTelemetry {
+  distanceAu: number;
+  distanceKm: number;
+  lightTimeSec: number;
+  lightTimeLabel: string;
+  nextWindowIso: string;
+  daysToWindow: number;
+  phaseAngleDeg: number;
+}
+
+export interface MoonTelemetry {
+  distanceKm: number;
+  lightTimeSec: number;
+  lightTimeLabel: string;
+}
+
+export interface SolarBodyMilestone {
+  label: string;
+  detail: string;
+  unconfirmed?: boolean;
+}
+
+export interface SolarBodyCard {
+  id: "mars" | "moon";
+  title: string;
+  subtitle: string;
+  program: string;
+  milestones: SolarBodyMilestone[];
+}
+
+export function formatLightTime(sec: number): string {
+  const s = Math.max(0, sec);
+  if (s < 60) return `${s.toFixed(2)}s`;
+  const m = Math.floor(s / 60);
+  const rem = Math.round(s % 60);
+  return `${m}m ${String(rem).padStart(2, "0")}s`;
+}
+
+/** Real-time Earth-Mars distance, one-way light delay, and next Hohmann transfer window (~44.3 deg lead). */
+export function earthMarsTelemetry(ms = Date.now()): MarsTelemetry {
+  const e = heliocentric("earth", ms);
+  const m = heliocentric("mars", ms);
+  const distanceAu = Math.hypot(m.x - e.x, m.y - e.y, m.z - e.z);
+  const distanceKm = distanceAu * AU_KM;
+  const lightTimeSec = distanceKm / C_KMS;
+
+  const angleAt = (t: number) => {
+    const pe = heliocentric("earth", t);
+    const pm = heliocentric("mars", t);
+    const ae = Math.atan2(pe.y, pe.x) * (180 / Math.PI);
+    const am = Math.atan2(pm.y, pm.x) * (180 / Math.PI);
+    return (((am - ae) % 360) + 360) % 360;
+  };
+
+  const targetPhase = 44.3;
+  const phaseAngleDeg = angleAt(ms);
+  const dayMs = 86_400_000;
+  let bestDay = 0;
+  let prevDiff = ((angleAt(ms) - targetPhase + 540) % 360) - 180;
+  for (let d = 1; d <= 800; d += 1) {
+    const diff = ((angleAt(ms + d * dayMs) - targetPhase + 540) % 360) - 180;
+    // Mars moves slower than Earth, so phase angle decreases across 44.3 deg
+    if (prevDiff >= 0 && diff <= 0 && Math.abs(prevDiff - diff) < 40) {
+      bestDay = d;
+      break;
+    }
+    prevDiff = diff;
+  }
+  const nextWindowIso = new Date(ms + bestDay * dayMs).toISOString().slice(0, 10);
+
+  return {
+    distanceAu,
+    distanceKm,
+    lightTimeSec,
+    lightTimeLabel: formatLightTime(lightTimeSec),
+    nextWindowIso,
+    daysToWindow: bestDay,
+    phaseAngleDeg,
+  };
+}
+
+/** Approximate live Earth-Moon distance (anomalistic cycle) and light-time delay. */
+export function earthMoonTelemetry(ms = Date.now()): MoonTelemetry {
+  // Reference perigee J2000-anchored anomalistic month = 27.55455 days
+  const refPerigee = Date.UTC(2026, 11, 24, 0, 0, 0);
+  const anomMonthMs = 27.55455 * 86_400_000;
+  const phase = ((ms - refPerigee) / anomMonthMs) * Math.PI * 2;
+  const distanceKm = Math.round(384_400 - 21_000 * Math.cos(phase));
+  const lightTimeSec = distanceKm / C_KMS;
+  return {
+    distanceKm,
+    lightTimeSec,
+    lightTimeLabel: formatLightTime(lightTimeSec),
+  };
+}
+
+export const SOLAR_BODY_CARDS: Record<"mars" | "moon", SolarBodyCard> = {
+  mars: {
+    id: "mars",
+    title: "Mars",
+    subtitle: "Hohmann Transfer · Earth → Mars",
+    program: "Starship Mars Architecture",
+    milestones: [
+      { label: "Orbital refueling demo", detail: "Ship-to-ship cryogenic propellant transfer in LEO (prerequisite for deep space)." },
+      { label: "First uncrewed Mars transit", detail: "Targeted for an upcoming 26-month Earth–Mars transfer window.", unconfirmed: true },
+      { label: "Crewed Mars landing", detail: "Follow-on synodic window after successful uncrewed landings.", unconfirmed: true },
+    ],
+  },
+  moon: {
+    id: "moon",
+    title: "The Moon",
+    subtitle: "Translunar Trajectory · Artemis HLS",
+    program: "NASA Artemis · Starship HLS",
+    milestones: [
+      { label: "Starship HLS contract", detail: "Selected by NASA as the Human Landing System for Artemis III & IV." },
+      { label: "Uncrewed lunar landing demo", detail: "Required prior to crewed lunar surface operations." },
+      { label: "Artemis III crewed landing", detail: "South Pole lunar landing with Orion rendezvous in NRHO (schedule subject to updates).", unconfirmed: true },
+    ],
+  },
+};

@@ -11,6 +11,7 @@ import { EngineeringPanel, NewsPanel, StarshipHubPanel } from "./hub-panels";
 import { LaunchDetailView, LaunchesPanel } from "./launch-panels";
 import { LiveHud } from "./live-hud";
 import { LaunchDayBanner, NotifyButton } from "./launch-day";
+import { FirstOpenHint, LaunchExtrasWeb, SolarBodyCard } from "./drop2-ui";
 import { BaseCard } from "./base-card";
 import { getGlobePrefs, getOrbitPick, setOrbitPick, setSelectedBase, subscribeGlobePrefs, subscribeOrbitPick } from "./globe-prefs";
 import { OrbitCard } from "./sky-card";
@@ -413,6 +414,7 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
                   <ShareLaunchButton launch={nextLaunch} />
                 </div>
                 <NotifyButton launch={nextLaunch} />
+                <LaunchExtrasWeb launch={nextLaunch} />
                 <button
                   type="button"
                   onClick={() => startLive(nextLaunch, true)}

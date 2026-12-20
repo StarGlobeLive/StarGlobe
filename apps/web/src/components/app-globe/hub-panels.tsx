@@ -1,5 +1,7 @@
 "use client";
 
+import { StarshipCutawayWeb, SubscribeCalendarButtonWeb } from "./drop2-ui";
+
 import {
   blockEvolution,
   blockSources,
@@ -234,6 +236,7 @@ function SizesSection() {
   const svg = useMemo(() => rocketCompareSvg(), []);
   return (
     <div className="grid gap-3" data-ui="rocket-sizes">
+      <StarshipCutawayWeb />
       <Section title={t("TO SCALE")} accent="text-warm">
         <div className="overflow-x-auto rounded-2xl border border-cyan/15 bg-black/30 p-2">
           <div className="min-w-[640px]" dangerouslySetInnerHTML={{ __html: svg }} />
@@ -388,6 +391,7 @@ function ReadinessCard() {
         </div>
         <div className="mt-1 text-xs text-cyan">{openList ? t("Hide milestones ▲") : t("Show milestones ▼")}</div>
       </button>
+      <div className="mt-2"><SubscribeCalendarButtonWeb /></div>
       {openList ? (
         <ol className="mt-3 grid gap-2 border-l border-cyan/20 pl-3">
           {plan.milestones.map((item) => (

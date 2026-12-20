@@ -29,3 +29,51 @@ export function tMinusLabel(net: string, now: number): string {
   if (d > 0) return sign + d + "d " + pad(h) + "h " + pad(m) + "m";
   return sign + pad(h) + "h " + pad(m) + "m";
 }
+
+export function replayShareUrl(launch: Pick<LaunchSummary, "slug">, base = SITE_URL): string {
+  return launchShareUrl(launch, base) + "?replay=1";
+}
+
+export function xIntentUrl(text: string, url?: string): string {
+  const params = new URLSearchParams({ text });
+  if (url) params.set("url", url);
+  return "https://x.com/intent/tweet?" + params.toString();
+}
+
+export interface ScorecardItem {
+  id: string;
+  label: string;
+  state: "done" | "planned" | "failed";
+}
+
+/** 5-point Starship mission scorecard for live & post-flight sharing. */
+export function missionScorecard(launch: Pick<LaunchSummary, "name" | "status" | "vehicle" | "missionDescription">): ScorecardItem[] {
+  const abbrev = launch.status?.abbrev ?? "TBD";
+  const failed = abbrev === "Failure" || abbrev === "Partial Failure";
+  const success = abbrev === "Success";
+  const isStarship = launch.vehicle?.family === "starship";
+  const blob = `${launch.name} ${launch.missionDescription ?? ""}`.toLowerCase();
+  const doubleCatch = isStarship && (/flight\s*(1[6-9]|[2-9]\d)/i.test(launch.name) || blob.includes("double catch"));
+
+  if (!isStarship) {
+    const s = success ? "done" : failed ? "failed" : "planned";
+    return [
+      { id: "liftoff", label: "Liftoff", state: success || failed ? "done" : "planned" },
+      { id: "meco", label: "MECO & Sep", state: s },
+      { id: "landing", label: "Booster Landing", state: s },
+      { id: "orbit", label: "Payload Orbit", state: s },
+    ];
+  }
+  const s = success ? "done" : failed ? "failed" : "planned";
+  return [
+    { id: "liftoff", label: "Liftoff", state: success || failed ? "done" : "planned" },
+    { id: "hot-stage", label: "Hot-Stage", state: s },
+    { id: "booster", label: "Booster Catch", state: s },
+    { id: "payload", label: "Starlink V3", state: s },
+    { id: "ship", label: doubleCatch ? "Ship Catch" : "Ship Landing", state: s },
+  ];
+}
+
+export function sightingShareText(launchName: string, cityName: string, peakDeg: number): string {
+  return `${missionShortName(launchName)} could pass up to ${Math.round(peakDeg)}° above ${cityName}! Track it live on StarGlobe ${X_HANDLE}`;
+}

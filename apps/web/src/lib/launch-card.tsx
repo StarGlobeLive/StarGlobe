@@ -1,4 +1,4 @@
-import { formatWhen, missionShortName, pickNextLaunch, tMinusLabel, vehicleHue, X_HANDLE, type LaunchSummary } from "@starglobe/data";
+import { formatWhen, missionScorecard, missionShortName, pickNextLaunch, tMinusLabel, vehicleHue, X_HANDLE, type LaunchSummary, type ScorecardItem } from "@starglobe/data";
 import { cacheLife } from "next/cache";
 import { getCatalog, getLaunchDetail } from "@/lib/catalog";
 
@@ -10,6 +10,8 @@ export interface LaunchCardData {
   tminus: string;
   status: string;
   red: boolean;
+  badge: string | null;
+  scorecard: ScorecardItem[];
   generatedAt: string;
 }
 
@@ -23,6 +25,8 @@ function toCard(launch: LaunchSummary | null, now: number): LaunchCardData | nul
     tminus: tMinusLabel(launch.net, now),
     status: launch.status.abbrev,
     red: vehicleHue(launch.vehicle.family) === "red",
+    badge: launch.vehicle.family === "starship" && /flight\s*(1[6-9]|[2-9]\d)|double catch/i.test(launch.name + " " + (launch.missionDescription ?? "")) ? "DOUBLE CATCH ATTEMPT" : null,
+    scorecard: missionScorecard(launch),
     generatedAt: new Date(now).toISOString(),
   };
 }
@@ -67,6 +71,18 @@ export function LaunchCardImage({ card, kicker }: { card: LaunchCardData | null;
           <div style={{ display: "flex", fontSize: 84, fontFamily: "monospace", color: accent, letterSpacing: 2 }}>{card ? (finished ? card.status : card.tminus) : ""}</div>
         </div>
         <div style={{ display: "flex", marginTop: 6, fontSize: 24, color: "#dbeaf3" }}>{card ? "NET " + card.when : ""}</div>
+        {card?.scorecard?.length ? (
+          <div style={{ display: "flex", marginTop: 16, gap: 10 }}>
+            {card.badge ? (
+              <div style={{ display: "flex", padding: "6px 14px", borderRadius: 999, border: "2px solid #ffc78a", color: "#ffc78a", fontSize: 16, fontWeight: 700 }}>{card.badge}</div>
+            ) : null}
+            {card.scorecard.map((item) => (
+              <div key={item.id} style={{ display: "flex", padding: "6px 12px", borderRadius: 999, border: item.state === "done" ? "1px solid #5ee6a0" : item.state === "failed" ? "1px solid #ff6b6b" : "1px solid rgba(126,240,255,0.4)", color: item.state === "done" ? "#5ee6a0" : item.state === "failed" ? "#ff6b6b" : "#9fb6c6", fontSize: 15 }}>
+                {item.state === "done" ? "✓ " : item.state === "failed" ? "✕ " : "○ "}{item.label}
+              </div>
+            ))}
+          </div>
+        ) : null}
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 22, color: "#6e8796" }}>
         <div style={{ display: "flex" }}>{card && !finished ? "Countdown as of " + card.generatedAt.slice(0, 16).replace("T", " ") + " UTC · " : ""}star-globe.vercel.app</div>

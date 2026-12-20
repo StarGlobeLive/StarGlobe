@@ -4,7 +4,7 @@ import { Component, useEffect, useMemo, useRef, useState, useSyncExternalStore, 
 import { AccessibilityInfo, Animated, AppState, PanResponder, Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
 import { RoundButton } from "../hud";
 import { Glass, Icon, tap } from "../ui";
-import { getGlobePrefs, hitBase, hitOrbit, setGlobeMode, setOrbitPick, setGridLayer, subscribeGlobePrefs, type GlobeMode, type OrbitPick } from "./globe-prefs";
+import { getGlobePrefs, hitBase, hitOrbit, hitSolar, setGlobeMode, setOrbitPick, setSolarPick, setGridLayer, subscribeGlobePrefs, type GlobeMode, type OrbitPick } from "./globe-prefs";
 import { FallbackGlobe } from "./fallback-globe";
 import { BASE_PITCH, GlobeScene, MIN_DIST, camFov, cloudLayerOn, setCloudLayer, type Spin } from "./scene";
 import { getTileCredit, subscribeTileCredit } from "./tiles";
@@ -217,14 +217,21 @@ export function GlobeView({
         touchStart.current = 0;
         if (quick) {
           const pickable = solarView.s < 0.12;
+          const solarHit = !pickable ? hitSolar(gesture.x0, gesture.y0, 48) : null;
           const id = pickable ? hitBase(gesture.x0, gesture.y0) : null;
           const orbit = id || !pickable ? null : hitOrbit(gesture.x0, gesture.y0);
-          if (id && baseTapRef.current) baseTapRef.current(id);
+          if (solarHit) {
+            tap("select");
+            setSolarPick(solarHit);
+          } else if (id && baseTapRef.current) baseTapRef.current(id);
           else if (orbit) {
             tap("select");
             setOrbitPick(orbit);
             orbitTapRef.current?.(orbit);
-          } else tapRef.current?.();
+          } else {
+            if (!pickable) setSolarPick(null);
+            tapRef.current?.();
+          }
         }
       },
       onPanResponderTerminate: (event) => {

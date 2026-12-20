@@ -4,7 +4,7 @@ import { t as tx } from "@starglobe/data";
 import { Canvas } from "@react-three/fiber";
 import type { LaunchSummary } from "@starglobe/data";
 import React, { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type WheelEvent } from "react";
-import { getGlobePrefs, hitBase, hitOrbit, setGlobeMode, setOrbitPick, setGridLayer, subscribeGlobePrefs, type GlobeMode, type OrbitPick } from "./globe-prefs";
+import { getGlobePrefs, hitBase, hitOrbit, hitSolar, setSolarPick, setGlobeMode, setOrbitPick, setGridLayer, subscribeGlobePrefs, type GlobeMode, type OrbitPick } from "./globe-prefs";
 import { BASE_PITCH, GlobeScene, MIN_DIST, cloudLayerOn, setCloudLayer, type Spin, camFov } from "./scene";
 import { getTileCredit, subscribeTileCredit } from "./tiles";
 import { getSolarFar, solarView, subscribeSolar } from "./solar";
@@ -134,13 +134,19 @@ export default function GlobeStage({
       const x = rect ? event.clientX - rect.left : 0;
       const y = rect ? event.clientY - rect.top : 0;
       const pickable = solarView.s < 0.12;
+      const solarHit = rect && !pickable ? hitSolar(x, y, event.pointerType === "mouse" ? 36 : 48) : null;
       const id = rect && pickable ? hitBase(x, y, event.pointerType === "mouse" ? 16 : 26) : null;
       const orbit = rect && pickable && !id ? hitOrbit(x, y, event.pointerType === "mouse" ? 20 : 34) : null;
-      if (id && onBaseTap) onBaseTap(id);
+      if (solarHit) {
+        setSolarPick(solarHit);
+      } else if (id && onBaseTap) onBaseTap(id);
       else if (orbit) {
         setOrbitPick(orbit);
         onOrbitTap?.(orbit);
-      } else onTap?.();
+      } else {
+        if (!pickable) setSolarPick(null);
+        onTap?.();
+      }
     }
     if (pointers.current.size <= 1) tapInfo.current = { t: 0, x: 0, y: 0, multi: false };
     pointers.current.delete(event.pointerId);

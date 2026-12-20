@@ -72,7 +72,11 @@ export { rockets, rocketCompareSvg, formatThrust, formatTonnes, SIZE_REFERENCE }
 export type { RocketSpec } from "./rocket-sizes";
 export { currentReadiness, nextFlightReadiness, readinessPercent, readinessCounts, READINESS_COLOR } from "./readiness";
 export type { ReadinessPlan, ReadinessMilestone, ReadinessStatus, ReadinessCategory } from "./readiness";
-export { SITE_URL, X_HANDLE, launchShareUrl, launchShareText, tMinusLabel } from "./share";
+export { SITE_URL, X_HANDLE, launchShareUrl, launchShareText, tMinusLabel, replayShareUrl, xIntentUrl, missionScorecard, sightingShareText } from "./share";
+export type { ScorecardItem } from "./share";
+export { buildLaunchIcs, buildStarshipCalendarIcs } from "./calendar";
+export { STARSHIP_CUTAWAY_HOTSPOTS } from "./cutaway";
+export type { CutawayHotspot } from "./cutaway";
 export { LAUNCH_DAY_TEXT, LAUNCH_DAY_LABEL, ALERT_OFFSETS, rememberNets, launchDayState, pickLaunchDay, alertsSuggested, preciseForAlerts } from "./launch-day";
 export type { AlertOffsetId, LaunchDayKind, LaunchDayState, NetMemory } from "./launch-day";
 export { SIGHTING_TEXT, COMPASS_16, PLANNER_CITIES, planSighting, ascentTrack, lookAngles, sunElevationDeg, compassOf, subsolar } from "./sighting";

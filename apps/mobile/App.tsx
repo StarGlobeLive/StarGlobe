@@ -16,6 +16,7 @@ import { Push } from "./src/ui";
 import { getInsets } from "./src/insets";
 import { AlertsPanel } from "./src/alerts-panel";
 import { LaunchDayBanner } from "./src/launch-day";
+import { FirstOpenHint, SolarBodyCard } from "./src/drop2-ui";
 import { useLang } from "./src/i18n";
 import { LaunchDetailPanel, ProviderList } from "./src/launch-panels";
 import { FallbackGlobe } from "./src/globe/fallback-globe";
@@ -353,6 +354,8 @@ export default function App() {
           );
         }}
       </GlidePanel>
+      <SolarBodyCard bottom={panelBottom} />
+      <FirstOpenHint bottom={panelBottom} />
       <GlassTabBar active={tab} bottom={insets.bottom} onSelect={toggle} />
       </Fragment>
     </View>

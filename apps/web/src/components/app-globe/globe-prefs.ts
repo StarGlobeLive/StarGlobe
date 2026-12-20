@@ -138,3 +138,43 @@ export function isLite() {
   const mem = memGB();
   return mem !== undefined && mem < 3.2;
 }
+
+/** Tappable solar-system destinations when zoomed out past Earth. */
+export type SolarPick = "mars" | "moon";
+
+let solarPick: SolarPick | null = null;
+const solarPickListeners = new Set<() => void>();
+
+export function getSolarPick(): SolarPick | null {
+  return solarPick;
+}
+
+export function subscribeSolarPick(listener: () => void) {
+  solarPickListeners.add(listener);
+  return () => {
+    solarPickListeners.delete(listener);
+  };
+}
+
+export function setSolarPick(id: SolarPick | null) {
+  if (solarPick === id) return;
+  solarPick = id;
+  solarPickListeners.forEach((listener) => listener());
+}
+
+/** Screen positions of Mars & Moon in solar-system view, refreshed by SolarSystem each frame. */
+export const solarScreen = new Map<SolarPick, { x: number; y: number }>();
+
+/** Hit-test Mars or Moon in solar-system view within `radius` px. */
+export function hitSolar(x: number, y: number, radius = 42): SolarPick | null {
+  let best: SolarPick | null = null;
+  let bestD = radius;
+  solarScreen.forEach((pt, id) => {
+    const d = Math.hypot(pt.x - x, pt.y - y);
+    if (d < bestD) {
+      bestD = d;
+      best = id;
+    }
+  });
+  return best;
+}

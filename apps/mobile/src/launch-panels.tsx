@@ -6,6 +6,7 @@ import { C, Group, Icon, Row, SectionLabel, T, tap } from "./ui";
 import { shareLaunch } from "./share";
 import { NotifyButton } from "./launch-day";
 import { SightingCard } from "./sighting-card";
+import { LaunchExtrasMobile } from "./drop2-ui";
 
 /** Upcoming and recent launches grouped by launch provider; collapsible, SpaceX first and open. */
 export function ProviderList({ launches, onOpen }: { launches: LaunchSummary[]; onOpen: (launch: LaunchSummary) => void }) {
@@ -134,6 +135,7 @@ export function LaunchDetailPanel({
       </View>
       {upcoming ? <NotifyButton launch={launch} /> : null}
       {upcoming ? <SightingCard launch={launch} onShow={onShow} /> : null}
+        <LaunchExtrasMobile launch={launch} />
       <View style={styles.take}>
         <Text style={styles.takeKicker}>{t("STARGLOBE TAKE")}</Text>
         <Text style={styles.takeText}>{take}</Text>

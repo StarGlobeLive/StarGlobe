@@ -21,7 +21,7 @@ import { buildGeometry, loadGlyphAtlas, type Item } from "./glyph-labels";
 import { latLonToVec } from "./math";
 import { billVertex, labelFragment, labelVertex, planetFragment, planetVertex, solarDotFragment, solarDotVertex, sunGlowFragment } from "./shaders";
 import { moonDir } from "./sun";
-import { isLite, type Spin } from "./globe-prefs";
+import { getSolarPick, isLite, setSolarPick, solarScreen, type Spin } from "./globe-prefs";
 
 /*
  * Solar-system zoom-out. Past the normal globe view the camera keeps rising (Earth stays at the origin, radius 1)
@@ -108,6 +108,8 @@ type Built = {
   moonLineMat: THREE.LineBasicMaterial;
   dots: THREE.Points;
   dotMat: THREE.ShaderMaterial;
+  transferArc: THREE.Line;
+  transferMat: THREE.LineBasicMaterial;
   disposables: { dispose: () => void }[];
 };
 
@@ -238,7 +240,15 @@ function build(lite: boolean): Built {
   dots.frustumCulled = false;
   dots.renderOrder = 5;
   ecl.add(dots);
-  return { root, ecl, orbits, sun, sunMat, glow, glowMat, planets, moon, moonMat, ring, ringMat, lineMats, moonLineMat, dots, dotMat, disposables };
+  const arcGeo = new THREE.BufferGeometry();
+  arcGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(49 * 3), 3));
+  const transferMat = new THREE.LineBasicMaterial({ color: "#ff7d5c", transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false });
+  const transferArc = new THREE.Line(arcGeo, transferMat);
+  transferArc.visible = false;
+  transferArc.renderOrder = 15;
+  root.add(transferArc);
+  disposables.push(arcGeo, transferMat);
+  return { root, ecl, orbits, sun, sunMat, glow, glowMat, planets, moon, moonMat, ring, ringMat, lineMats, moonLineMat, dots, dotMat, transferArc, transferMat, disposables };
 }
 
 const LABEL_IDS = ["sun", "moon", ...PLANETS.map((p) => p.id)] as const;
@@ -425,6 +435,54 @@ export function SolarSystem({ spin }: { spin: MutableRefObject<Spin> }) {
         for (let k = 0; k < entry.verts; k += 1) alphaAttr.setX(entry.start + k, a);
       }
       alphaAttr.needsUpdate = true;
+    }
+    // Project Mars & Moon screen coords for tap hit-testing + draw active transfer arc.
+    if (s >= 0.08) {
+      const projectBody = (id: "mars" | "moon", worldPos: THREE.Vector3) => {
+        tmp.v.copy(worldPos).project(cam);
+        if (tmp.v.z >= -1 && tmp.v.z <= 1) {
+          solarScreen.set(id, { x: ((tmp.v.x + 1) * 0.5) * size.width, y: ((1 - tmp.v.y) * 0.5) * size.height });
+        } else {
+          solarScreen.delete(id);
+        }
+      };
+      const marsObj = b.planets.find((p) => p.id === "mars");
+      const marsWorld = new THREE.Vector3();
+      if (marsObj) {
+        marsObj.mesh.getWorldPosition(marsWorld);
+        projectBody("mars", marsWorld);
+      }
+      const moonWorld = new THREE.Vector3().copy(moonDir).multiplyScalar(MOON_DIST);
+      projectBody("moon", moonWorld);
+
+      const activePick = getSolarPick();
+      if (activePick === "mars" || activePick === "moon") {
+        const target = activePick === "mars" ? marsWorld : moonWorld;
+        const arcPos = b.transferArc.geometry.getAttribute("position") as THREE.BufferAttribute;
+        const mid = new THREE.Vector3().copy(target).multiplyScalar(0.5);
+        // Curve outward perpendicular to target in the ecliptic plane for a clear transfer arc
+        const perp = new THREE.Vector3(-target.z, target.y * 0.15, target.x).normalize();
+        const lift = target.length() * (activePick === "mars" ? 0.34 : 0.25);
+        mid.addScaledVector(perp, lift);
+        for (let k = 0; k <= 48; k += 1) {
+          const u = k / 48;
+          const omt = 1 - u;
+          const x = 2 * omt * u * mid.x + u * u * target.x;
+          const y = 2 * omt * u * mid.y + u * u * target.y;
+          const z = 2 * omt * u * mid.z + u * u * target.z;
+          arcPos.setXYZ(k, x, y, z);
+        }
+        arcPos.needsUpdate = true;
+        b.transferMat.color.set(activePick === "mars" ? "#ff7d5c" : "#7ef0ff");
+        b.transferMat.opacity = 0.92 * fade;
+        b.transferArc.visible = true;
+      } else {
+        b.transferArc.visible = false;
+      }
+    } else {
+      if (solarScreen.size) solarScreen.clear();
+      if (getSolarPick()) setSolarPick(null);
+      b.transferArc.visible = false;
     }
   });
   return <group ref={group} visible={false} />;

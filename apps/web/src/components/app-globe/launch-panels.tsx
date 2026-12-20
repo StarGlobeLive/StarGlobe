@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { NotifyButton } from "./launch-day";
 import { SightingCard } from "./sighting-card";
+import { LaunchExtrasWeb } from "./drop2-ui";
 
 function countdownText(launch: LaunchSummary, now: number) {
   if (!now) return formatWhen(launch);
@@ -140,6 +141,7 @@ export function LaunchDetailView({
       </div>
       {upcoming ? <NotifyButton launch={launch} /> : null}
       {upcoming ? <SightingCard launch={launch} onShow={onShow} /> : null}
+      <LaunchExtrasWeb launch={launch} />
       <div className="rounded-2xl border border-warm/40 bg-gradient-to-br from-warm/[0.08] to-transparent p-3" data-ui="starglobe-take">
         <div className="font-mono text-[10px] tracking-[0.22em] text-warm">{t("STARGLOBE TAKE")}</div>
         <p className="mt-1 text-sm leading-relaxed text-white/90" suppressHydrationWarning>

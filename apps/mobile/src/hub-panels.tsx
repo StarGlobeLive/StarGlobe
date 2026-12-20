@@ -1,3 +1,4 @@
+import { StarshipCutawayMobile, SubscribeCalendarButtonMobile } from "./drop2-ui";
 import {
   blockEvolution,
   currentReadiness,
@@ -208,6 +209,7 @@ function SizesSection() {
   const scale = 1.25;
   return (
     <>
+      <StarshipCutawayMobile />
       <H red>{t("TO SCALE")}</H>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={hudStyles.card}>
         <SvgXml xml={xml} width={vw * scale} height={vh * scale} />
@@ -335,6 +337,7 @@ function ReadinessCard() {
         </Text>
         <Text style={[s.link, { marginTop: 4, fontSize: 12 }]}>{open ? t("Hide milestones ▲") : t("Show milestones ▼")}</Text>
       </Pressable>
+      <SubscribeCalendarButtonMobile />
       {open ? (
         <View style={{ marginTop: 8 }}>
           {plan.milestones.map((item) => (

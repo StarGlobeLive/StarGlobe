@@ -9,6 +9,7 @@ import {
 } from "./normalize";
 import { approximateTrajectory } from "./trajectory";
 import { isMarsStory, isStarshipStory, MARS_NEWS_URL, mergeSpaceNews, SPACE_NEWS_URL, STARSHIP_NEWS_URL } from "./take";
+import { reconcileStarshipStatus } from "./flight-log";
 import { isRateLimit, mergeById, RateLimitError } from "./upstream";
 import type { Catalog, LaunchDetail, LaunchSummary } from "./types";
 import snapshotJson from "../snapshot/catalog.json";
@@ -21,7 +22,20 @@ const LL23 = "https://ll.thespacedevs.com/2.3.0";
 const NEWS = "https://api.spaceflightnewsapi.net/v4/articles/";
 const UA = "StarGlobe/0.1 (unofficial fan project; 15-minute cache)";
 
-const snapshot = snapshotJson as Catalog;
+function reconcileSnapshotLaunch(launch: LaunchSummary): LaunchSummary {
+  if (launch.vehicle?.family !== "starship") return launch;
+  const m = /\b(?:flight|integrated flight test)\s*(\d+)\b/i.exec(launch.name);
+  const flightNum = m ? Number(m[1]) : /integrated flight test$/i.test(launch.name.trim()) ? 1 : 0;
+  if (flightNum <= 0) return launch;
+  const fixed = reconcileStarshipStatus(flightNum, launch.status);
+  return fixed === launch.status ? launch : { ...launch, status: fixed };
+}
+
+const rawSnapshot = snapshotJson as Catalog;
+const snapshot: Catalog = {
+  ...rawSnapshot,
+  launches: rawSnapshot.launches.map(reconcileSnapshotLaunch),
+};
 
 /**
  * One in-flight catalog build per instance. The 15-minute shared cache is
