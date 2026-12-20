@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { LAUNCH_DAY_TEXT, alertsSuggested, formatWhen, missionShortName, pickLaunchDay, rememberNets, type LaunchDayKind, type LaunchSummary, type NetMemory, t } from "@starglobe/data";
+import { LAUNCH_DAY_TEXT, alertsSuggested, formatLiveClock, formatWhen, missionShortName, orbitalMissionProgress, pickLaunchDay, pickMissionControlLaunch, rememberNets, type LaunchDayKind, type LaunchSummary, type NetMemory, t } from "@starglobe/data";
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { countdownText, useNow } from "./hud";
 import { canRemind, emptyPrefs, ensurePermission, isNotifying, loadPrefs, notificationsSupported, reconcileReminders, savePrefs, watchedIds, withAll, type ReminderPrefs } from "./reminders";
 import { C, Icon, tap } from "./ui";
@@ -77,6 +77,44 @@ export function NotifyButton({ launch }: { launch: LaunchSummary }) {
   );
 }
 
+
+interface StarbaseFeed {
+  readinessPct?: number;
+  webcasts?: { url: string; title: string; official: boolean }[];
+  fallbackStreams?: { label: string; url: string }[];
+  weather?: { tempC: number | null; windKmh: number | null; rainPct: number | null; summary: string } | null;
+}
+
+function useStarbaseFeed(active: boolean) {
+  const [feed, setFeed] = useState<StarbaseFeed | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    let alive = true;
+    const load = () => {
+      fetch("https://star-globe.vercel.app/api/starbase")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: StarbaseFeed | null) => {
+          if (alive && d) setFeed(d);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const id = setInterval(load, 5 * 60_000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [active]);
+  return feed;
+}
+
+function shortDuration(sec: number) {
+  const s = Math.max(0, Math.round(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
 const KIND_COLOR: Record<LaunchDayKind, string> = { go: C.green, hold: C.amber, scrub: C.red, tbc: C.dim, liftoff: C.warm, done: C.dim };
 
 /** Slim launch-day banner (watched launches and Starship flights within a day): GO / HOLD / SCRUB / LIFTOFF. */
@@ -99,6 +137,48 @@ export function LaunchDayBanner({ launches, top, onOpen }: { launches: LaunchSum
       alive = false;
     };
   }, [launches]);
+  const mc = pickMissionControlLaunch(launches, now);
+  const showMc = Boolean(mc && (mc.phase === "prelaunch" || mc.phase === "orbital"));
+  const starbase = useStarbaseFeed(showMc);
+  if (mc && (mc.phase === "prelaunch" || mc.phase === "orbital")) {
+    const streamUrl = starbase?.webcasts?.[0]?.url ?? starbase?.fallbackStreams?.[0]?.url ?? "https://x.com/SpaceX";
+    const w = starbase?.weather;
+    const wxText = w
+      ? [
+          w.tempC !== null ? `${Math.round(w.tempC)}°C` : null,
+          w.windKmh !== null ? `${Math.round(w.windKmh)} km/h` : null,
+          w.rainPct !== null ? `${Math.round(w.rainPct)}% rain` : null,
+        ].filter(Boolean).join(" · ")
+      : null;
+    const isOrbital = mc.phase === "orbital";
+    const orb = isOrbital ? orbitalMissionProgress(mc.tSec) : null;
+    return (
+      <View pointerEvents="box-none" style={[styles.bannerWrap, { top }]}>
+        <View style={[styles.mcBanner, isOrbital && styles.mcBannerOrbital]}>
+          <Pressable accessibilityRole="button" onPress={() => onOpen(mc.launch)} style={{ flex: 1 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Text style={[styles.kicker, isOrbital && { color: C.cyan }]}>{isOrbital ? orb!.phaseLabel : "MISSION CONTROL"}</Text>
+              <Text style={[styles.mcClock, isOrbital && { color: C.cyan }]}>{formatLiveClock(mc.tSec)}</Text>
+            </View>
+            <Text numberOfLines={1} style={styles.name}>
+              {missionShortName(mc.launch.name)}
+              {isOrbital ? ` · ${orb!.nextEventLabel} in ${shortDuration(orb!.nextEventInSec)}` : wxText ? ` · ${wxText}` : ""}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              tap("light");
+              Linking.openURL(streamUrl).catch(() => undefined);
+            }}
+            style={[styles.watchBtn, isOrbital && styles.watchBtnOrbital]}
+          >
+            <Text style={[styles.watchText, isOrbital && { color: C.cyan }]}>LIVE</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
   const state = pickLaunchDay(launches, watchedIds(prefs, launches), memory, now);
   if (!state) return null;
   const { launch, kind, label } = state;
@@ -138,5 +218,11 @@ const styles = StyleSheet.create({
   banner: { flexDirection: "row", alignItems: "center", gap: 6, maxWidth: "100%", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: "rgba(7,14,27,0.86)", borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(143,227,255,0.35)" },
   kicker: { color: C.warm, fontSize: 9, letterSpacing: 1.4, fontWeight: "700" },
   state: { fontSize: 10, fontWeight: "800", letterSpacing: 1, borderWidth: 1, borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1, overflow: "hidden" },
+  mcBanner: { maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 18, backgroundColor: "rgba(5,12,22,0.88)", borderWidth: 1, borderColor: "rgba(255,198,90,0.5)" },
+  mcBannerOrbital: { borderColor: "rgba(126,240,255,0.5)" },
+  mcClock: { color: C.warm, fontSize: 11, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  watchBtn: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1, borderColor: "rgba(255,198,90,0.6)", backgroundColor: "rgba(255,198,90,0.16)" },
+  watchBtnOrbital: { borderColor: "rgba(126,240,255,0.6)", backgroundColor: "rgba(126,240,255,0.16)" },
+  watchText: { color: C.warm, fontSize: 10, fontWeight: "800", letterSpacing: 1.1 },
   name: { color: C.text, fontSize: 12, flexShrink: 1 },
 });

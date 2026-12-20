@@ -110,3 +110,31 @@ export function setObserver(lat: number, lon: number) {
 export function clearObserver() {
   observerPoint.on = false;
 }
+
+export type Spin = {
+  yaw: number;
+  pitch: number;
+  dist: number;
+  dragging: boolean;
+  hold: boolean;
+  holdUntil: number;
+  lastTouch: number;
+  baseDist: number;
+  ready: boolean;
+  /** Fling velocity after a swipe (radians per second); the Rig glides it to a stop. */
+  vYaw: number;
+  vPitch: number;
+  /** Widest zoom (solar-system view), set by the camera rig; gestures clamp to it. */
+  maxDist?: number;
+};
+
+/** Device memory in GB where known (the app sets __starglobeMemGB from expo-device; Chromium reports deviceMemory). */
+function memGB(): number | undefined {
+  return (globalThis as { __starglobeMemGB?: number }).__starglobeMemGB ?? (typeof navigator !== "undefined" ? (navigator as { deviceMemory?: number }).deviceMemory : undefined);
+}
+
+/** Low-memory devices skip the optional extras (live clouds, terrain, pad models) and use lighter effects. */
+export function isLite() {
+  const mem = memGB();
+  return mem !== undefined && mem < 3.2;
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { ALERT_OFFSETS, LAUNCH_DAY_TEXT, alertsSuggested, countdownParts, formatWhen, missionShortName, pad2, pickLaunchDay, preciseForAlerts, rememberNets, type LaunchDayKind, type LaunchSummary, type NetMemory } from "@starglobe/data";
+import { ALERT_OFFSETS, LAUNCH_DAY_TEXT, alertsSuggested, countdownParts, formatLiveClock, formatWhen, missionShortName, orbitalMissionProgress, pad2, pickLaunchDay, pickMissionControlLaunch, preciseForAlerts, rememberNets, type LaunchDayKind, type LaunchSummary, type NetMemory } from "@starglobe/data";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 // Launch-day mode on the web: per-launch "Notify me" (stored in this browser), browser notifications while the
@@ -148,6 +148,44 @@ function countdown(launch: LaunchSummary, now: number) {
   return "T" + (parts.past ? "+" : "-") + pad2(parts.hours + parts.days * 24) + ":" + pad2(parts.minutes) + ":" + pad2(parts.seconds);
 }
 
+
+interface StarbaseFeed {
+  readinessPct?: number;
+  webcasts?: { url: string; title: string; official: boolean }[];
+  fallbackStreams?: { label: string; url: string }[];
+  weather?: { tempC: number | null; windKmh: number | null; rainPct: number | null; summary: string } | null;
+}
+
+function useStarbaseFeed(active: boolean) {
+  const [feed, setFeed] = useState<StarbaseFeed | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    let alive = true;
+    const load = () => {
+      fetch("/api/starbase")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: StarbaseFeed | null) => {
+          if (alive && d) setFeed(d);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const id = window.setInterval(load, 5 * 60_000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, [active]);
+  return feed;
+}
+
+function shortDuration(sec: number) {
+  const s = Math.max(0, Math.round(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
 export function LaunchDayBanner({ launches, onOpen }: { launches: LaunchSummary[]; onOpen: (launch: LaunchSummary) => void }) {
   const set = useWatched();
   useBrowserAlerts(launches);
@@ -163,7 +201,67 @@ export function LaunchDayBanner({ launches, onOpen }: { launches: LaunchSummary[
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
+  const mc = now ? pickMissionControlLaunch(launches, now) : null;
+  const showMc = Boolean(mc && (mc.phase === "prelaunch" || mc.phase === "orbital"));
+  const starbase = useStarbaseFeed(showMc);
   if (!now) return null;
+  if (mc && (mc.phase === "prelaunch" || mc.phase === "orbital")) {
+    const streamUrl = starbase?.webcasts?.[0]?.url ?? starbase?.fallbackStreams?.[0]?.url ?? "https://x.com/SpaceX";
+    const w = starbase?.weather;
+    const wxParts = w
+      ? [
+          w.tempC !== null ? `${Math.round(w.tempC)}°C` : null,
+          w.windKmh !== null ? `${Math.round(w.windKmh)} km/h` : null,
+          w.rainPct !== null ? `${Math.round(w.rainPct)}% rain` : null,
+        ].filter(Boolean).join(" · ")
+      : null;
+    if (mc.phase === "orbital") {
+      const orb = orbitalMissionProgress(mc.tSec);
+      return (
+        <div className="pointer-events-none absolute inset-x-0 top-[52px] z-30 flex justify-center px-3 sm:px-16" data-ui="mission-control-banner">
+          <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-2xl border border-cyan/45 bg-[rgba(5,12,22,0.88)] px-3 py-1.5 shadow-[0_0_24px_rgba(0,0,0,0.55)] backdrop-blur-xl">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-cyan" />
+            <span className="font-mono text-[9px] font-bold tracking-[0.2em] text-cyan">{orb.phaseLabel}</span>
+            <button type="button" onClick={() => onOpen(mc.launch)} className="truncate text-left text-xs text-white/95 hover:text-cyan">
+              {missionShortName(mc.launch.name)} · <span className="font-mono">{formatLiveClock(mc.tSec)}</span>
+            </button>
+            <span className="hidden font-mono text-[10px] text-mist sm:inline">
+              {orb.nextEventLabel} in {shortDuration(orb.nextEventInSec)} ({orb.progressPct}%)
+            </span>
+            <a
+              href={streamUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-full border border-cyan/50 bg-cyan/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-cyan hover:bg-cyan/25"
+            >
+              Watch Live
+            </a>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div className="pointer-events-none absolute inset-x-0 top-[52px] z-30 flex justify-center px-3 sm:px-16" data-ui="mission-control-banner">
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-2xl border border-warm/50 bg-[rgba(5,12,22,0.88)] px-3 py-1.5 shadow-[0_0_24px_rgba(0,0,0,0.55)] backdrop-blur-xl">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-warm" />
+          <span className="font-mono text-[9px] font-bold tracking-[0.2em] text-warm">MISSION CONTROL</span>
+          <button type="button" onClick={() => onOpen(mc.launch)} className="truncate text-left text-xs text-white/95 hover:text-warm">
+            {missionShortName(mc.launch.name)} · <span className="font-mono font-semibold text-warm">{formatLiveClock(mc.tSec)}</span>
+          </button>
+          {wxParts ? <span className="hidden font-mono text-[10px] text-mist md:inline">Starbase {wxParts}</span> : null}
+          {starbase?.readinessPct ? <span className="hidden rounded-full border border-[#6dffa8]/40 px-1.5 font-mono text-[10px] text-[#6dffa8] sm:inline">{starbase.readinessPct}%</span> : null}
+          <a
+            href={streamUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-full border border-warm/60 bg-warm/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-warm hover:bg-warm/25"
+          >
+            Watch Live
+          </a>
+        </div>
+      </div>
+    );
+  }
   const state = pickLaunchDay(launches, set, memory, now);
   if (!state) return null;
   const { launch, kind, label } = state;

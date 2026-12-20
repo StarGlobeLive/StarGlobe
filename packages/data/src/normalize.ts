@@ -1,4 +1,5 @@
 import { classifyVehicle, isDragonMission, isPrototype } from "./classify";
+import { reconcileStarshipStatus } from "./flight-log";
 import { isoDurationToSeconds } from "./math";
 import type {
   Article,
@@ -85,11 +86,17 @@ export function normalizeLaunch(raw: unknown): LaunchSummary | null {
     missionType: str(mission?.type),
     orbit: str(orbit?.name),
     orbitAbbrev: str(orbit?.abbrev),
-    status: {
-      id: num(status?.id),
-      name: str(status?.name) ?? "Unknown",
-      abbrev: str(status?.abbrev) ?? "TBD",
-    },
+    status: (() => {
+      const rawStatus = {
+        id: num(status?.id),
+        name: str(status?.name) ?? "Unknown",
+        abbrev: str(status?.abbrev) ?? "TBD",
+      };
+      if (family !== "starship") return rawStatus;
+      const m = /\b(?:flight|integrated flight test)\s*(\d+)\b/i.exec(name);
+      const flightNum = m ? Number(m[1]) : /integrated flight test$/i.test(name.trim()) ? 1 : 0;
+      return flightNum > 0 ? reconcileStarshipStatus(flightNum, rawStatus) : rawStatus;
+    })(),
     net,
     netPrecision: str(rec(row.net_precision)?.abbrev) ?? "TBD",
     windowStart: str(row.window_start),
@@ -375,5 +382,22 @@ export function emptyCatalog(): Catalog {
     launchers: [],
     news: [],
     starshipNews: [],
+  };
+}
+
+/** Lightweight summary for the 3D globe and mobile startup: strips multi-paragraph descriptions & pad metadata. */
+export function slimLaunch(launch: LaunchSummary, keepShortDesc = false): LaunchSummary {
+  const desc = keepShortDesc && launch.missionDescription ? cap(launch.missionDescription, 140) : null;
+  return {
+    ...launch,
+    missionDescription: desc,
+    infographic: null,
+    pad: {
+      ...launch.pad,
+      description: null,
+      mapImage: null,
+      wikiUrl: null,
+      infoUrl: null,
+    },
   };
 }

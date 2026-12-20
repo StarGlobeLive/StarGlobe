@@ -108,7 +108,7 @@ export default function App() {
         if (Array.isArray(cached) && cached.length) setLaunches(cached as LaunchSummary[]);
       })
       .catch(() => undefined);
-    fetch(`${API}/api/catalog`)
+    fetch(`${API}/api/catalog?scope=globe`)
       .then((response) => response.json())
       .then((catalog: { launches?: LaunchSummary[] }) => {
         if (cancelled) return;

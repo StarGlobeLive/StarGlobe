@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatLiveClock, liveMilestoneAt, liveMilestones, pickLiveLaunch, simRate } from "../src/live";
-import { replayProfileFor } from "../src/replay";
+import { formatLiveClock, isOrbitalStarship, liveMilestoneAt, liveMilestones, livePhaseAt, orbitalMissionProgress, pickLiveLaunch, pickMissionControlLaunch, simRate } from "../src/live";
+import { normalizeLaunch, slimLaunch } from "../src/normalize";
+import { replayKind, replayProfileFor } from "../src/replay";
 import type { LaunchSummary } from "../src/types";
 
 function launch(partial: Partial<LaunchSummary>): LaunchSummary {
@@ -87,4 +88,64 @@ test("live clock formats both sides of T-0", () => {
   assert.equal(formatLiveClock(-12), "T-00:00:12");
   assert.equal(formatLiveClock(-0.4), "T-00:00:01");
   assert.equal(formatLiveClock(155.7), "T+00:02:35");
+});
+
+test("3-phase Mission Control detects prelaunch, ascent, and orbital Starship phases", () => {
+  const f16 = {
+    id: "f16",
+    slug: "starship-flight-16",
+    name: "Starship | Starlink Group 31-3 (Starship Flight 16)",
+    missionName: "Starlink Group 31-3",
+    missionDescription: "Double catch attempt for both stages.",
+    missionType: "Communications",
+    orbit: "Low Earth Orbit",
+    orbitAbbrev: "LEO",
+    status: { id: 1, name: "Go for Launch", abbrev: "Go" },
+    net: "2026-12-20T21:01:29Z",
+    netPrecision: "SEC",
+    windowStart: null,
+    windowEnd: null,
+    probability: null,
+    webcastLive: false,
+    image: null,
+    infographic: null,
+    hashtag: null,
+    provider: "SpaceX",
+    customers: [],
+    vehicle: { configId: 1, name: "Starship", fullName: "Starship", family: "starship" as const, variant: null },
+    pad: { id: 1, name: "Pad 2", locationName: "Starbase", countryCode: "USA", latitude: 25.997, longitude: -97.156, description: "Long pad description", mapImage: "https://x/m.png", wikiUrl: "https://x/w", infoUrl: "https://x/i", totalLaunchCount: 10 },
+    prototype: false,
+    dragon: false,
+  };
+  const t0 = Date.parse(f16.net);
+  assert.equal(isOrbitalStarship(f16), true);
+  assert.equal(replayKind(f16), "starship-double-catch");
+  assert.equal(livePhaseAt(f16, t0 - 2 * 3600_000), "prelaunch");
+  assert.equal(livePhaseAt(f16, t0 + 120_000), "ascent");
+  assert.equal(livePhaseAt(f16, t0 + 3 * 3600_000), "orbital");
+  assert.equal(livePhaseAt(f16, t0 - 4 * 3600_000), null);
+  const mc = pickMissionControlLaunch([f16], t0 - 1800_000);
+  assert.equal(mc?.phase, "prelaunch");
+  const orb = orbitalMissionProgress(5 * 3600);
+  assert.ok(orb.orbitNumber >= 3 && orb.orbitNumber <= 5);
+  assert.ok(orb.progressPct > 0 && orb.progressPct < 100);
+
+  const slim = slimLaunch(f16);
+  assert.equal(slim.missionDescription, null);
+  assert.equal(slim.pad.description, null);
+  assert.equal(slim.pad.mapImage, null);
+});
+
+test("normalizeLaunch reconciles Starship Flight 2 Partial Failure to Failure", () => {
+  const norm = normalizeLaunch({
+    id: "f2",
+    slug: "starship-integrated-flight-test-2",
+    name: "Starship | Integrated Flight Test 2",
+    net: "2023-11-18T13:02:50Z",
+    status: { id: 7, name: "Launch was a Partial Failure", abbrev: "Partial Failure" },
+    rocket: { configuration: { name: "Starship", full_name: "Starship" } },
+    pad: { id: 188, name: "Pad 1", latitude: 25.997, longitude: -97.156 },
+  });
+  assert.equal(norm?.status.abbrev, "Failure");
+  assert.equal(norm?.status.name, "Launch Failure");
 });

@@ -1,7 +1,7 @@
 import { isFinished } from "./schedule";
 import type { LaunchSummary, TrackPoint, VehicleFamily } from "./types";
 
-export type ReplayProfileId = "falcon-9-rtls" | "falcon-9-asds" | "falcon-heavy" | "starship-catch" | "starship-splash";
+export type ReplayProfileId = "falcon-9-rtls" | "falcon-9-asds" | "falcon-heavy" | "starship-catch" | "starship-double-catch" | "starship-splash";
 
 export interface ReplayKeyframe {
   tSec: number;
@@ -145,6 +145,34 @@ const STARSHIP_KEYS: ReplayKeyframe[] = [
   { tSec: 860, altKm: 0, speedKmh: 0 },
 ];
 
+function starshipDoubleCatch(): ReplayProfile {
+  return {
+    id: "starship-double-catch",
+    label: "Starship double catch",
+    accent: "red",
+    durationSec: 860,
+    separationSec: 168,
+    boosterEndSec: 420,
+    boosterReturn: "catch",
+    keyframes: STARSHIP_KEYS,
+    events: [
+      { id: "liftoff", tSec: 0, label: "Liftoff", callout: "Liftoff" },
+      { id: "max-q", tSec: 62, label: "Max-Q", callout: "Maximum dynamic pressure" },
+      { id: "hot-staging", tSec: 165, label: "Hot staging", callout: "Hot staging" },
+      { id: "sep", tSec: 168, label: "Stage sep", callout: "Booster separates" },
+      { id: "meco", tSec: 170, label: "Booster MECO", callout: "Booster engine cutoff" },
+      { id: "boostback", tSec: 185, label: "Boostback", callout: "Booster boostback burn" },
+      { id: "catch", tSec: 420, label: "Booster catch", callout: "Booster caught by Pad 2 chopsticks" },
+      { id: "seco", tSec: 510, label: "SECO · Orbit", callout: "Ship engine cutoff in orbit" },
+      { id: "deploy", tSec: 580, label: "Starlink V3", callout: "Starlink V3 payload deployment" },
+      { id: "reentry", tSec: 700, label: "Re-entry", callout: "Ship orbital re-entry plasma" },
+      { id: "flip", tSec: 800, label: "Flip", callout: "Ship landing flip maneuver" },
+      { id: "landing-burn", tSec: 825, label: "Landing burn", callout: "Ship landing burn" },
+      { id: "ship-end", tSec: 855, label: "Ship catch", callout: "Ship caught by Pad 2 chopsticks" },
+    ],
+  };
+}
+
 function starship(catchBooster: boolean): ReplayProfile {
   return {
     id: catchBooster ? "starship-catch" : "starship-splash",
@@ -181,6 +209,7 @@ export function replayKind(launch: Pick<LaunchSummary, "name" | "missionDescript
   if (family === "starship") {
     const flight = /flight\s*(\d+)/i.exec(launch.name);
     const number = flight ? Number(flight[1]) : 0;
+    if (blob.includes("double catch") || blob.includes("both stages") || number >= 16) return "starship-double-catch";
     if (blob.includes("catch") || number >= 5) return "starship-catch";
     return "starship-splash";
   }
@@ -226,6 +255,7 @@ export function replayProfileFor(launch: Pick<LaunchSummary, "name" | "missionDe
   const id = replayKind(launch);
   if (id === "falcon-9-rtls") return FALCON_RTLS;
   if (id === "falcon-heavy") return FALCON_HEAVY;
+  if (id === "starship-double-catch") return starshipDoubleCatch();
   if (id === "starship-catch") return starship(true);
   if (id === "starship-splash") return starship(false);
   return FALCON_ASDS;

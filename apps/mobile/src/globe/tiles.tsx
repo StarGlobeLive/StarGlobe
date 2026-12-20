@@ -308,6 +308,17 @@ export function SatelliteTiles({ uniforms, terrain = false }: { uniforms: Record
     const map = cache.current;
     if (!group.visible) {
       map.forEach((entry) => (entry.mesh.visible = false));
+      if (alt > ALT_ON * 2 && map.size > 0) {
+        map.forEach((entry) => {
+          if (entry.state === "loading") return;
+          group.remove(entry.mesh);
+          entry.mesh.geometry.dispose();
+          (entry.mesh.material as THREE.Material).dispose();
+          entry.texture?.dispose();
+          entry.height?.dispose();
+          map.delete(entry.key);
+        });
+      }
       setCredit(false);
       return;
     }

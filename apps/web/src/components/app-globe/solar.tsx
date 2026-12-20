@@ -21,7 +21,7 @@ import { buildGeometry, loadGlyphAtlas, type Item } from "./glyph-labels";
 import { latLonToVec } from "./math";
 import { billVertex, labelFragment, labelVertex, planetFragment, planetVertex, solarDotFragment, solarDotVertex, sunGlowFragment } from "./shaders";
 import { moonDir } from "./sun";
-import { isLite, type Spin } from "./scene";
+import { isLite, type Spin } from "./globe-prefs";
 
 /*
  * Solar-system zoom-out. Past the normal globe view the camera keeps rising (Earth stays at the origin, radius 1)

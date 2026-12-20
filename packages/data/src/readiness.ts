@@ -53,8 +53,8 @@ export const nextFlightReadiness: ReadinessPlan = {
   ship: "S43",
   net: "2026-12-20",
   site: "Starbase, Texas",
-  checked: "2026-12-18",
-  note: "NET 20 Dec 2026 from Starbase (planned at first for Florida's LC-39A; Booster 24 went to Florida for the first launch there instead). The pad is reported as Pad 2. FAA airspace notice A4637/26 (15 Dec, replacing A4607/26) covers 20 to 22 Dec and 4 to 7 Jan 2027, but those are hazard windows, not a launch time.",
+  checked: "2026-12-20",
+  note: "Go for launch Sunday 20 Dec 2026 from Starbase Pad 2: T-0 adjusted to 3:01:29 p.m. CST (21:01:29 UTC / 22:01:29 CET) in a 75-minute window. Attempting the first-ever full double catch (Booster 23 + Ship 43) and deploying 24 Starlink V3 satellites on a 22.5-hour / 14+ orbit mission. Weather (~30% rain, heavy clouds) is the main watch item; backup attempts 21–22 Dec and from 4 Jan 2027.",
   milestones: [
     { id: "assign", category: "vehicle", label: "Booster 23 and Ship 43 assigned", date: "2026-10-09", status: "done", detail: "NASASpaceflight reported the pair for Flight 16.", source: DESK },
     { id: "b-cryo", category: "test", label: "Booster cryo proof test", date: "2026-10-15", status: "done", detail: "B23 cryo-tested at Massey's (only one proof run reported).", source: WIKI16 },
@@ -68,10 +68,10 @@ export const nextFlightReadiness: ReadinessPlan = {
     { id: "notam-reentry", category: "regulatory", label: "Re-entry contingency notices", date: "2026-12-13", status: "done", detail: "Hawaii (P6288/26), Tahiti (A1601/26) and Mauritius/Indian Ocean (A0119/26) danger areas filed for Flight 16; later notices include Melbourne FIR E4695/26 (16 Dec) and Easter Island FIR W4445/26 (17 Dec).", source: DESK },
     { id: "faa-licence", category: "regulatory", label: "FAA licence / modification for Flight 16", date: "2026-12-14", status: "done", detail: "FAA licence VOL 23-129 Rev. 11.0, issued and effective 14 Dec 2026; NASASpaceflight, Spaceflight Now and SpaceNotices reported on 15 Dec that it is the Flight 16 licence modification.", source: DESK },
     { id: "marine", category: "regulatory", label: "Marine hazard notices (USCG / NGA)", date: "2026-12-15", status: "done", detail: "Local notices to mariners for Flight 16, including Ship 43's catch attempt, and navigational warnings for the launch and the Indian Ocean and Hawaii contingency re-entry areas were reported by SpaceNotices on 15 Dec.", source: DESK },
-    { id: "stack", category: "pad", label: "Ship rollout and full stack on Pad 2", date: null, status: "pending", detail: "S43 is in Mega Bay 2; not yet rolled to the pad.", source: DESK },
+    { id: "stack", category: "pad", label: "Ship rollout and full stack on Pad 2", date: "2026-12-19", status: "done", detail: "Ship 43 rolled out and stacked atop Booster 23 on Pad 2 in the predawn hours of 19 Dec 2026.", source: SPACEX16 },
     { id: "wdr", category: "test", label: "Wet dress rehearsal / propellant load", date: null, status: "pending", detail: "None reported for Flight 16.", source: DESK },
     { id: "launch-closure", category: "closure", label: "Launch-day beach and road closure order", date: "2026-12-17", status: "done", detail: "City of Starbase Mayor's Order No. 2026-29, declared 17 Dec 2026 at 6:50 p.m., closes Boca Chica Beach and Highway 4 on Sunday 20 Dec (10:30 a.m. to 9:00 p.m. CT) and Monday 21 Dec (9:15 a.m. to 9:00 p.m. CT) for SpaceX spaceflight activities.", source: CLOSURES },
-    { id: "launch", category: "launch", label: "Launch", date: "2026-12-20", status: "pending", detail: "No earlier than 20 Dec 2026; SpaceX lists a 75-minute window opening at 3:00 p.m. CT (21:00 UTC), with backup attempts on 21 and 22 Dec and from 4 Jan 2027.", source: SPACEX16 },
+    { id: "launch", category: "launch", label: "Launch", date: "2026-12-20", status: "pending", detail: "Go for Sunday 20 Dec 2026 at 3:01:29 p.m. CST (21:01:29 UTC / 22:01:29 CET), 75-minute window from Pad 2. First-ever double catch attempt (B23 + S43) with 24 Starlink V3 satellites on a 22.5-hour / 14+ orbit flight. Weather watch (~30% rain); backups 21–22 Dec and from 4 Jan 2027.", source: SPACEX16 },
   ],
 };
 

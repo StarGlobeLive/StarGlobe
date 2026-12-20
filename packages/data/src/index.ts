@@ -18,7 +18,7 @@ export type { ReplayEvent, ReplayKeyframe, ReplayProfile, ReplayProfileId, Repla
 export type { ClusterSite, SiteCluster } from "./clusters";
 export * from "./records";
 export * from "./format";
-export { normalizeLaunch, normalizeDetail, normalizeLauncher, normalizeArticle, dedupeLaunches } from "./normalize";
+export { normalizeLaunch, normalizeDetail, normalizeLauncher, normalizeArticle, dedupeLaunches, slimLaunch } from "./normalize";
 export {
   isFlickrUrl,
   spacexFlickrEnabled,
@@ -43,16 +43,23 @@ export { tickerInfo, type TickerInfo } from "./ticker";
 export {
   LIVE_START_SEC,
   LIVE_END_SEC,
+  PRELAUNCH_START_SEC,
+  ORBITAL_END_SEC,
+  ORBITAL_MISSION_SEC,
   SIM_START_SEC,
   hasPreciseNet,
   liveTSec,
   pickLiveLaunch,
+  isOrbitalStarship,
+  livePhaseAt,
+  pickMissionControlLaunch,
+  orbitalMissionProgress,
   liveMilestones,
   liveMilestoneAt,
   simRate,
   formatLiveClock,
 } from "./live";
-export type { LiveMilestone, LiveMilestoneId } from "./live";
+export type { LiveMilestone, LiveMilestoneId, LivePhase, MissionControlState, OrbitalProgress } from "./live";
 export { LAUNCH_BASES, BASE_REGIONS, basesByRegion, findBase } from "./launch-bases";
 export type { LaunchBase, BaseRegion, CadenceTier } from "./launch-bases";
 export { ORBIT_INFO, SKY_CITIES, DEFAULT_SKY_CITY, DEFAULT_SKY_PREFS, SKY_ALERT_STATUS, normalizeSkyPrefs, findSkyCity, skyLinks } from "./sky";

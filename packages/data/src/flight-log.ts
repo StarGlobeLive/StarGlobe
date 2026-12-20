@@ -325,7 +325,7 @@ export const nextFlightNote = {
   net: "2026-12-20",
   booster: "B23",
   ship: "S43",
-  note: "NET 20 Dec 2026, Starlink 31-3, expected to repeat Flight 15's profile. Launch pad not settled in sources (Pad 2 listed; Kennedy LC-39A also reported).",
+  note: "Go for 20 Dec 2026 at 21:01:29 UTC from Starbase Pad 2: Starlink 31-3 (24 Starlink V3), attempting the first-ever full double catch of both Booster 23 and Ship 43 on a 22.5-hour / 14+ orbit mission.",
   source: WIKI,
 };
 
