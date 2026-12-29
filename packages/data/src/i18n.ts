@@ -15,6 +15,20 @@ export const LANGS: { id: Lang; label: string }[] = [
 export const LANG_LOCALE: Record<Lang, string> = { en: "en-GB", nl: "nl-BE", fr: "fr-BE" };
 
 const STRINGS: Record<string, [string, string]> = {
+  "PAD": ["PLATFORM", "PAS DE TIR"],
+  "ASCENT CHASE": ["ACHTERVOLGING OPSTIJGING", "POURSUITE DE L'ASCENSION"],
+  "HOT STAGING": ["HOT STAGING", "SÉPARATION À CHAUD"],
+  "STAGE SEP": ["TRAP SCHEIDING", "SÉPARATION DES ÉTAGES"],
+  "BOOSTBACK": ["BOOSTBACK", "BOOSTBACK"],
+  "BOOSTER CATCH": ["BOOSTER-VANGST", "RÉCUPÉRATION DU BOOSTER"],
+  "BOOSTER SPLASHDOWN": ["BOOSTER-WATERLANDING", "AMERRISSAGE DU BOOSTER"],
+  "COAST": ["KUSTFASE", "PHASE BALISTIQUE"],
+  "RE-ENTRY": ["TERUGKEER", "RENTRÉE"],
+  "BELLY-FLOP": ["BELLY-FLOP", "BELLY-FLOP"],
+  "SHIP CATCH": ["SHIP-VANGST", "RÉCUPÉRATION DU VAISSEAU"],
+  "SHIP SPLASHDOWN": ["SHIP-WATERLANDING", "AMERRISSAGE DU VAISSEAU"],
+  "Auto camera": ["Automatische camera", "Caméra auto"],
+  "est.": ["gesch.", "est."],
   "No track to compare": ["Geen traject om te vergelijken", "Aucune trajectoire à comparer"],
   "This launch does not have an approximate ground track yet.": ["Deze lancering heeft nog geen benaderend grondspoor.", "Ce lancement n'a pas encore de trace au sol approximative."],
   "Likely visible from where you are": ["Waarschijnlijk zichtbaar vanaf jouw plek", "Probablement visible depuis chez vous"],

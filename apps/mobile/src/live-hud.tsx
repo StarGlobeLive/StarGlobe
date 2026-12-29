@@ -1,3 +1,4 @@
+import { ShotLabel, TimelineSlider } from "./timeline-slider";
 import {
   SIM_START_SEC,
   formatLiveClock,
@@ -294,6 +295,8 @@ export function LiveHud({
                 <Text style={s.speedText}>Auto camera</Text>
               </Pressable>
           </View>
+          <ShotLabel launch={launch} />
+          <TimelineSlider launch={launch} live />
           <Text style={s.fine}>
             {sim ? tx("Demo flight · illustrative timeline") : tx("Synced to the scheduled T-0 · illustrative trajectory")} · {tx("swipe down or tap the globe to exit")}
           </Text>

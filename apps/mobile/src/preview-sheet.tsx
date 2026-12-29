@@ -1,3 +1,4 @@
+import { ShotLabel, TimelineSlider } from "./timeline-slider";
 import { formatReplayClock, replayCaption, replayProfileFor, missionShortName, type LaunchSummary, t, uiLocale } from "@starglobe/data";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
@@ -82,6 +83,8 @@ export function PreviewSheet({ launch, bottom, reduce, onClose }: { launch: Laun
               <View style={[s.barFill, { width: `${pct}%`, backgroundColor: accent }]} />
             </View>
             <Text style={[s.callout, { color: accent }]}>{snap.callout || " "}</Text>
+            <ShotLabel launch={launch} />
+            <TimelineSlider launch={launch} />
             <View style={s.controls}>
               <Pressable
                 onPress={() => {

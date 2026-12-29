@@ -7,6 +7,8 @@ import {
   liveMilestones,
   LAUNCH_BASES,
   sampleReplay,
+  autoCameraShot,
+  plasmaIntensity,
   shortSiteName,
   simRate,
   trackPointAt,
@@ -15,7 +17,7 @@ import {
   type TrackPoint,
 } from "@starglobe/data";
 import { publishReplay, replayClock, liveClockTSec, autoCamera } from "./replay-clock";
-import { STACK, buildBoosterOnly, buildShipOnly, buildStarshipStack, buildTower, plumeFragment, plumeVertex, type VehicleModel } from "./starship-model";
+import { STACK, buildBoosterOnly, buildShipOnly, buildStarshipStack, buildTower, plumeFragment, plumeVertex, plasmaFragment, plasmaVertex, wakeFragment, type VehicleModel } from "./starship-model";
 import { GeoLabels } from "./glyph-labels";
 import { baseScreen, getGlobePrefs, getOrbitPick, observerPoint, orbitScreen, type GlobeMode } from "./globe-prefs";
 import { moonDir, sunDir, updateSun } from "./sun";
@@ -912,6 +914,38 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
         toneMapped: false,
       });
     const plumeMats = [makePlume(false), makePlume(true), makePlume(false)];
+    const plasmaGeo = new THREE.SphereGeometry(1, liteModel ? 12 : 24, liteModel ? 8 : 16);
+    const plasmaMat = new THREE.ShaderMaterial({
+      vertexShader: plasmaVertex,
+      fragmentShader: plasmaFragment,
+      uniforms: { uTime: { value: 0 }, uIntensity: { value: 0 }, uLite: { value: liteModel ? 1 : 0 } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    const plasma = new THREE.Mesh(plasmaGeo, plasmaMat);
+    plasma.visible = false;
+    plasma.frustumCulled = false;
+    // Ship body centre in stack coordinates, slightly toward the tiled (-Z) side.
+    plasma.position.set(0, STACK.shipBase + 0.2, -STACK.radius * 0.35);
+    plasma.scale.set(STACK.radius * 1.55, 0.24, STACK.radius * 1.7);
+    const wakeGeo = new THREE.CylinderGeometry(0.012, 0.05, 1, liteModel ? 8 : 14, 1, true);
+    wakeGeo.translate(0, 0.5, 0);
+    const wakeMat = new THREE.ShaderMaterial({
+      vertexShader: plumeVertex,
+      fragmentShader: wakeFragment,
+      uniforms: { uTime: { value: 0 }, uIntensity: { value: 0 } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    const wake = new THREE.Mesh(wakeGeo, wakeMat);
+    wake.visible = false;
+    wake.frustumCulled = false;
     const cloudCount = liteModel ? 18 : 42;
     const cloudGeo = new THREE.BufferGeometry();
     cloudGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(cloudCount * 3), 3));
@@ -936,7 +970,7 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
       cloudDirs[i * 3 + 1] = 0.05 + Math.random() * 0.25;
       cloudDirs[i * 3 + 2] = Math.sin(a) * r;
     }
-    return { stackBooster, stackShip, returning, tower, plumeGeo, plumeMats, cloud, cloudDirs, cloudCount };
+    return { stackBooster, stackShip, returning, tower, plumeGeo, plumeMats, cloud, cloudDirs, cloudCount, plasma, plasmaGeo, plasmaMat, wake, wakeGeo, wakeMat };
   }, [starship, liteModel]);
   useEffect(() => () => {
     if (!vehicles) return;
@@ -948,6 +982,10 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
     vehicles.plumeMats.forEach((m) => m.dispose());
     vehicles.cloud.geometry.dispose();
     (vehicles.cloud.material as THREE.Material).dispose();
+    vehicles.plasmaGeo.dispose();
+    vehicles.plasmaMat.dispose();
+    vehicles.wakeGeo.dispose();
+    vehicles.wakeMat.dispose();
   }, [vehicles]);
   const towerRoot = useRef<THREE.Group>(null);
   const hotFlash = useRef<THREE.Mesh>(null);
@@ -1302,7 +1340,7 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
       (fx.object.material as THREE.ShaderMaterial).uniforms.uScale!.value = (lite ? 6 : 8) * dpr;
       // Re-entry glow: a flickering plasma sheath around the ship, and a dimmer one on the descending booster.
       if (glow.current) {
-        const on = Boolean(sample.reentry && ship.current);
+        const on = Boolean(sample.reentry && ship.current && !vehicles);
         glow.current.visible = on;
         if (on && ship.current) {
           glow.current.position.copy(ship.current.position).addScaledVector(travel, scale * 0.3);
@@ -1396,12 +1434,7 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
       }
       const confirmed = replayClock.sim || !replayClock.live || replayClock.liftoffConfirmed;
       const flying = confirmed && t >= 0;
-      let shot = "pad";
-      if (flying && t < profile.separationSec - 6) shot = "chase";
-      else if (flying && t < profile.separationSec + 14) shot = "staging";
-      else if (flying && t < profile.boosterEndSec + 6) shot = t > profile.boosterEndSec - 45 ? "catch" : "boostback";
-      else if (flying && t < (profile.events.find((e) => e.id === "reentry")?.tSec ?? profile.durationSec - 160)) shot = "coast";
-      else if (flying) shot = "belly";
+      const shot = autoCameraShot(profile, t, confirmed);
       autoCamera.shot = shot;
       const subject = (shot === "boostback" || shot === "catch") && booster.current?.visible ? booster.current.position : ship.current ? ship.current.position : geo.pad.position;
       const up = subject.clone().normalize();
@@ -1410,13 +1443,25 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
       east.normalize();
       const north = new THREE.Vector3().crossVectors(up, east).normalize();
       const dist = shot === "coast" ? Math.max(scale * 7, 0.08) : shot === "pad" ? Math.max(scale * 2.4, 0.0032) : Math.max(scale * 3.1, 0.004);
-      const side = shot === "staging" || shot === "belly" ? north : east;
+      const side = shot === "staging" || shot === "belly" || shot === "reentry" || shot === "ship-catch" ? north : east;
       const camPos = subject.clone().addScaledVector(side, dist).addScaledVector(up, dist * (shot === "pad" ? 0.18 : 0.32));
       if (shot === "chase") camPos.addScaledVector(travel, -dist * 0.55);
       if (camPos.length() < MIN_DIST) camPos.setLength(MIN_DIST);
       const look = subject.clone().addScaledVector(up, scale * (shot === "pad" ? 0.45 : 0.2));
       autoCamera.px = camPos.x; autoCamera.py = camPos.y; autoCamera.pz = camPos.z;
       autoCamera.tx = look.x; autoCamera.ty = look.y; autoCamera.tz = look.z;
+      const plasmaOn = plasmaIntensity(profile, t);
+      vehicles.plasma.visible = plasmaOn > 0.01 && Boolean(ship.current);
+      vehicles.plasmaMat.uniforms.uTime!.value = now;
+      vehicles.plasmaMat.uniforms.uIntensity!.value = plasmaOn * (0.85 + 0.15 * flicker.current);
+      vehicles.wake.visible = !liteModel && plasmaOn > 0.02 && Boolean(ship.current);
+      if (vehicles.wake.visible && ship.current) {
+        vehicles.wake.position.copy(ship.current.position);
+        vehicles.wake.quaternion.setFromUnitVectors(UP, travel.clone().negate());
+        vehicles.wake.scale.set(scale * (1.1 + plasmaOn * 0.4), scale * (0.7 + plasmaOn * 0.9), scale * (1.1 + plasmaOn * 0.4));
+        vehicles.wakeMat.uniforms.uTime!.value = now;
+        vehicles.wakeMat.uniforms.uIntensity!.value = plasmaOn;
+      }
       autoCamera.active = replayClock.active && autoCamera.enabled && !autoCamera.userTookOver;
     } else {
       autoCamera.active = false;
@@ -1509,6 +1554,7 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
       <primitive object={arc.line} />
       <primitive object={sparks} />
       <primitive object={fx.object} />
+      {vehicles ? <primitive object={vehicles.wake} /> : null}
       <mesh ref={glow} visible={false}>
         <sphereGeometry args={[1, 16, 12]} />
         <meshBasicMaterial color="#ff6a5c" transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
@@ -1565,6 +1611,7 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
               </group>
             </group>
             <primitive object={vehicles.stackShip.group} />
+            <primitive object={vehicles.plasma} />
             <group ref={upperPlume} position={[0, STACK.shipBase, 0]} visible={false}>
               <mesh geometry={vehicles.plumeGeo} material={vehicles.plumeMats[1]} scale={[0.8, 0.3, 0.8]} />
             </group>

@@ -90,3 +90,6 @@ export { SIGHTING_TEXT, COMPASS_16, PLANNER_CITIES, planSighting, ascentTrack, l
 export type { SightingPlan, SkyPoint, PlannerCity } from "./sighting";
 export * from "./i18n";
 export * from "./solar-system";
+
+export { autoCameraShot, shotLabel, replayTimelineChips, clampScrub, formatMet, plasmaIntensity, SHOT_LABEL } from "./replay-timeline";
+export type { CameraShot, TimelineChip } from "./replay-timeline";

@@ -302,3 +302,55 @@ export const plumeFragment = [
   "  gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));",
   "}",
 ].join(NL);
+
+/** Re-entry plasma sheath: glow on the windward (-Z, tiled) side, brighter at flap edges, flickering. */
+export const plasmaVertex = [
+  "varying vec3 vSgP;",
+  "varying vec3 vSgN;",
+  "varying vec3 vSgV;",
+  "void main() {",
+  "  vSgP = position;",
+  "  vSgN = normalize(normalMatrix * normal);",
+  "  vec4 mv = modelViewMatrix * vec4(position, 1.0);",
+  "  vSgV = normalize(-mv.xyz);",
+  "  gl_Position = projectionMatrix * mv;",
+  "}",
+].join(NL);
+
+export const plasmaFragment = [
+  "uniform float uTime;",
+  "uniform float uIntensity;",
+  "uniform float uLite;",
+  "varying vec3 vSgP;",
+  "varying vec3 vSgN;",
+  "varying vec3 vSgV;",
+  "void main() {",
+  "  vec3 n = normalize(vSgP);",
+  "  float belly = smoothstep(-0.15, 0.85, -n.z);",
+  "  float edge = pow(1.0 - abs(dot(normalize(vSgN), normalize(vSgV))), 1.6);",
+  "  float flaps = smoothstep(0.55, 1.0, abs(n.x)) * belly;",
+  "  float flick = uLite > 0.5 ? 1.0 : 0.86 + 0.14 * sin(uTime * 31.0 + vSgP.y * 40.0) * sin(uTime * 17.0 + vSgP.x * 25.0);",
+  "  float heat = belly * (0.55 + 0.45 * edge) + flaps * 0.5;",
+  "  vec3 hot = mix(vec3(1.0, 0.42, 0.18), vec3(1.0, 0.55, 0.72), smoothstep(0.2, 0.8, heat));",
+  "  vec3 col = mix(hot, vec3(0.62, 0.38, 1.0), edge * 0.65);",
+  "  float a = clamp(heat * flick * uIntensity, 0.0, 1.0);",
+  "  gl_FragColor = vec4(col, a);",
+  "}",
+].join(NL);
+
+/** Trailing plasma wake behind the ship. */
+export const wakeFragment = [
+  "uniform float uTime;",
+  "uniform float uIntensity;",
+  "varying vec2 vUvP;",
+  "varying vec3 vNP;",
+  "varying vec3 vVP;",
+  "void main() {",
+  "  float along = vUvP.y;",
+  "  float rim = pow(abs(dot(normalize(vNP), normalize(vVP))), 0.8);",
+  "  float flick = 0.85 + 0.15 * sin(uTime * 23.0 + along * 18.0);",
+  "  vec3 col = mix(vec3(1.0, 0.5, 0.35), vec3(0.7, 0.4, 1.0), along);",
+  "  float a = pow(along, 1.4) * rim * flick * uIntensity * 0.7;",
+  "  gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));",
+  "}",
+].join(NL);

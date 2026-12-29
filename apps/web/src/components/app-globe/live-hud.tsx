@@ -1,5 +1,7 @@
 "use client";
 
+import { ShotLabel, TimelineSlider } from "./timeline-slider";
+
 import { SIM_START_SEC, formatLiveClock, liveMilestoneAt, liveMilestones, missionShortName, simRate, replayProfileFor, liveGate, liftoffConfirmed, liveTSec, newLiftoffWatch, updateLiftoffWatch, type LiveGate, type LiftoffWatch, type LaunchSummary, t as tx, uiLocale } from "@starglobe/data";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { armLive, autoCamera, getReplaySnapshot, replayClock, resumeAutoCamera, setAutoCameraEnabled, setLiveGate, stopReplay, subscribeReplay, tickLiveFallback, type ReplaySpeed } from "./replay-clock";
@@ -203,6 +205,8 @@ export function LiveHud({ launch, sim, onClose }: { launch: LaunchSummary; sim: 
           Auto camera
         </button>
         </div>
+        <div className="mt-1 flex justify-center"><ShotLabel launch={launch} /></div>
+        <TimelineSlider launch={launch} live />
         <p className="mt-1.5 text-[10px] text-mist/70">
           {sim ? tx("Demo flight · illustrative timeline") : tx("Synced to the scheduled T-0 · illustrative trajectory")} · {tx("Esc or tap the globe to exit")}
         </p>

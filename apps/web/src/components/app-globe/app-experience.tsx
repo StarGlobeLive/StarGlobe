@@ -1,5 +1,7 @@
 "use client";
 
+import { ShotLabel, TimelineSlider } from "./timeline-slider";
+
 import { countdownParts, formatReplayClock, formatWhen, inTerminalWindow, isUpcoming, pickLiveLaunch, missionShortName, pad2, replayCaption, replayProfileFor, tickerInfo, type LaunchSummary, t, uiLocale } from "@starglobe/data";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -148,6 +150,8 @@ function PreviewHud({ launch, onClose }: { launch: LaunchSummary; onClose: () =>
         <div className={`h-full ${red ? "bg-warm" : "bg-cyan"}`} style={{ width: `${Math.min(100, (snap.tSec / profile.durationSec) * 100)}%` }} />
       </div>
       <p className="mt-1 min-h-[1.25rem] text-sm text-white/85">{snap.callout}</p>
+      <div className="mt-1 flex justify-end"><ShotLabel launch={launch} /></div>
+      <TimelineSlider launch={launch} />
       <div className="mt-1 flex items-center gap-1.5">
         <button
           type="button"
