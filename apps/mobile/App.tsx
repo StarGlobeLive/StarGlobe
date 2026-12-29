@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { isUpcoming, pickLiveLaunch, type LaunchSummary, t } from "@starglobe/data";
+import { inTerminalWindow, isUpcoming, pickLiveLaunch, type LaunchSummary, t } from "@starglobe/data";
 import { fallbackUpcoming } from "@starglobe/data/fallback";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -66,6 +66,18 @@ function GlobeSlot(props: GlobeSlotProps) {
 const CATALOG_CACHE = "starglobe:catalog:v1";
 const WORLD_CACHE = "starglobe:world:v1";
 
+
+type StarbasePatch = { id: string; slug: string; net: string; netPrecision: string; status: LaunchSummary["status"]; webcastLive: boolean };
+/** Re-apply the freshest /api/starbase Starship status on top of any catalog response. */
+function applyStarbasePatch(list: LaunchSummary[], patch: StarbasePatch | null): LaunchSummary[] {
+  if (!patch) return list;
+  return list.map((item) =>
+    item.id === patch.id || item.slug === patch.slug
+      ? { ...item, net: patch.net, netPrecision: patch.netPrecision, status: patch.status, webcastLive: patch.webcastLive }
+      : item,
+  );
+}
+
 export default function App() {
   const [tab, setTab] = useState<TabId | null>(null);
   const [launches, setLaunches] = useState<LaunchSummary[]>(fallbackUpcoming);
@@ -87,22 +99,38 @@ export default function App() {
 
   // Refresh launch data when the app comes back to the foreground (at most every 5 min) so alerts follow NET changes.
   const [refresh, setRefresh] = useState(0);
+  const starbasePatch = useRef<StarbasePatch | null>(null);
   const lastRefresh = useRef(Date.now());
+  // Poll every 2 min normally, every 15 s inside the final window (T-20 min .. T+30 min) so holds and late liftoff show fast.
+  const launchesRef = useRef<LaunchSummary[]>([]);
+  const liveRef = useRef<{ launch: LaunchSummary; sim: boolean } | null>(null);
+  liveRef.current = live;
   useEffect(() => {
-    const id = setInterval(() => {
-      lastRefresh.current = Date.now();
-      setRefresh((value) => value + 1);
-    }, 120_000);
-    return () => clearInterval(id);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = () => {
+      const now = Date.now();
+      const fast = launchesRef.current.some((launch) => inTerminalWindow(launch, now)) || Boolean(liveRef.current && !liveRef.current.sim);
+      if (fast) {
+        lastRefresh.current = now;
+        setRefresh((value) => value + 1);
+      } else if (now - lastRefresh.current >= 120_000) {
+        lastRefresh.current = now;
+        setRefresh((value) => value + 1);
+      }
+      timer = setTimeout(tick, fast ? 15_000 : 15_000);
+    };
+    timer = setTimeout(tick, 15_000);
+    return () => clearTimeout(timer);
   }, []);
   // Reconcile Starship net/status from /api/starbase so scrubs & T-0 shifts reflect immediately.
   useEffect(() => {
     let alive = true;
-    fetch(`${API}/api/starbase`)
+    fetch(`${API}/api/starbase?live=1`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { launch?: { id: string; slug: string; net: string; netPrecision: string; status: LaunchSummary["status"]; webcastLive: boolean } | null } | null) => {
         const liveStarship = data?.launch;
         if (!alive || !liveStarship) return;
+        starbasePatch.current = liveStarship;
         setLaunches((prev) => {
           const next = prev.map((item) =>
             item.id === liveStarship.id || item.slug === liveStarship.slug
@@ -145,7 +173,7 @@ export default function App() {
         if (cancelled) return;
         if (Array.isArray(catalog.launches) && catalog.launches.length) {
           fresh = true;
-          setLaunches(catalog.launches);
+          setLaunches(applyStarbasePatch(catalog.launches, starbasePatch.current));
           AsyncStorage.setItem(CATALOG_CACHE, JSON.stringify(catalog.launches)).catch(() => undefined);
         }
       })
@@ -189,6 +217,7 @@ export default function App() {
   }, [launches]);
 
   const safeLaunches = Array.isArray(launches) ? launches : [];
+  launchesRef.current = safeLaunches;
   const upcoming = useMemo(
     () => safeLaunches.filter((launch) => isUpcoming(launch)).slice().sort((a, b) => Date.parse(a.net) - Date.parse(b.net)),
     [safeLaunches],
@@ -238,6 +267,15 @@ export default function App() {
     setTab(null);
     setLive({ launch, sim });
   };
+  // Keep the live launch in sync with fresh NET/status (holds, recycles, liftoff confirmation).
+  useEffect(() => {
+    if (!live || live.sim) return;
+    const fresh = launches.find((item) => item.id === live.launch.id) ?? world.find((item) => item.id === live.launch.id);
+    if (!fresh) return;
+    if (fresh.net !== live.launch.net || fresh.status?.abbrev !== live.launch.status?.abbrev || fresh.netPrecision !== live.launch.netPrecision) {
+      setLive({ launch: { ...live.launch, ...fresh }, sim: false });
+    }
+  }, [launches, world, live]);
   // Auto-enter Live Launch mode when the soonest precise-time launch reaches T-60 s (until dismissed).
   useEffect(() => {
     const check = () => {

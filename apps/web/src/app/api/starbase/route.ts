@@ -1,4 +1,5 @@
 import { currentReadiness, isUpcoming, livePhaseAt, readinessPercent } from "@starglobe/data";
+import { normalizeLaunch, type LaunchSummary } from "@starglobe/data";
 import { getCatalog, getLaunchDetail } from "@/lib/catalog";
 
 const OPEN_METEO_URL =
@@ -58,16 +59,58 @@ async function fetchBocaChicaWeather(): Promise<StarbaseWeather | null> {
   }
 }
 
-export async function GET() {
+
+/**
+ * Live status straight from Launch Library 2 for the terminal window. LL2's free tier allows ~15 requests/hour,
+ * so this keeps its own 60 s in-memory cache (one upstream call per minute per instance at most) while clients
+ * may poll every 15 s. Falls back to the catalog when LL2 is unavailable or rate limited.
+ */
+const LIVE_TTL_MS = 60_000;
+const liveCache = new Map<string, { at: number; launch: LaunchSummary }>();
+
+async function fetchLiveLaunch(id: string): Promise<LaunchSummary | null> {
+  const hit = liveCache.get(id);
+  if (hit && Date.now() - hit.at < LIVE_TTL_MS) return hit.launch;
+  try {
+    const res = await fetch(`https://ll.thespacedevs.com/2.2.0/launch/${encodeURIComponent(id)}/?mode=normal`, {
+      cache: "no-store",
+      headers: { accept: "application/json", "user-agent": "StarGlobe/0.1 (unofficial fan project)" },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return hit?.launch ?? null;
+    const launch = normalizeLaunch(await res.json());
+    if (!launch) return hit?.launch ?? null;
+    liveCache.set(id, { at: Date.now(), launch });
+    return launch;
+  } catch {
+    return hit?.launch ?? null;
+  }
+}
+
+export async function GET(request: Request) {
+  const wantLive = new URL(request.url).searchParams.get("live") === "1";
   const [catalog, weather] = await Promise.all([
     getCatalog().catch(() => null),
     fetchBocaChicaWeather(),
   ]);
 
-  const starship =
+  const pickNow = Date.now();
+  // The next Starship flight, or one that lifted off in the last 6 h (so a flight that just launched or is on
+  // hold past its NET is still reported instead of jumping to the following flight).
+  let starship: LaunchSummary | null =
     catalog?.launches
-      .filter((l) => l.vehicle.family === "starship" && (isUpcoming(l) || l.status.abbrev === "In Flight"))
+      .filter((l) => l.vehicle.family === "starship" && Date.parse(l.net) >= pickNow - 6 * 3600_000 && (isUpcoming(l) || ["In Flight", "Success", "Failure", "Partial Failure", "Hold"].includes(l.status.abbrev) || Date.parse(l.net) >= pickNow - 6 * 3600_000))
       .sort((a, b) => Date.parse(a.net) - Date.parse(b.net))[0] ?? null;
+
+  let liveFresh = false;
+  if (wantLive && starship) {
+    const freshLaunch = await fetchLiveLaunch(starship.id);
+    if (freshLaunch) {
+      starship = { ...starship, net: freshLaunch.net, netPrecision: freshLaunch.netPrecision, status: freshLaunch.status, webcastLive: freshLaunch.webcastLive };
+      liveFresh = true;
+    }
+  }
+  const terminal = starship ? Math.abs(pickNow - Date.parse(starship.net)) < 45 * 60_000 : false;
 
   let webcasts: { url: string; title: string; official: boolean }[] = [];
   if (starship) {
@@ -104,6 +147,7 @@ export async function GET() {
             padName: starship.pad.name,
             webcastLive: starship.webcastLive,
             phase: livePhaseAt(starship, now),
+            liftoffConfirmed: ["In Flight", "Success", "Failure", "Partial Failure"].includes(starship.status.abbrev),
           }
         : null,
       webcasts,
@@ -113,10 +157,11 @@ export async function GET() {
         { label: "NASASpaceflight", url: "https://www.youtube.com/@NASASpaceflight/streams" },
       ],
       weather,
+      liveSource: liveFresh ? "ll2-live" : "catalog",
     },
     {
       headers: {
-        "Cache-Control": "public, s-maxage=900, stale-while-revalidate=1800",
+        "Cache-Control": wantLive || terminal ? "public, s-maxage=15, stale-while-revalidate=15" : "public, s-maxage=900, stale-while-revalidate=1800",
       },
     },
   );

@@ -21,6 +21,13 @@ export const replayClock = {
   netMs: 0,
   /** Last time the 3D scene advanced the clock (ms). The HUD ticks it when the scene isn't running. */
   frameMs: 0,
+  /** Real live launch: false until the launch status confirms liftoff; the clock never passes T-0 before that. */
+  liftoffConfirmed: true,
+  /** Real live launch on hold / scrubbed: clock frozen at frozenTSec. */
+  frozen: false,
+  frozenTSec: -0.05,
+  /** Confirmed liftoff time (ms) the ascent timeline is anchored to; 0 = use netMs. */
+  liveAnchorMs: 0,
 };
 
 export interface ReplaySnapshot {
@@ -107,24 +114,48 @@ export function armReplay(profile: ReplayProfile, playing: boolean) {
 }
 
 /** Live Launch mode: a real launch synced to its NET, or a simulation from startSec. */
-export function armLive(profile: ReplayProfile, options: { sim: boolean; netMs: number; startSec: number }) {
+export function armLive(profile: ReplayProfile, options: { sim: boolean; netMs: number; startSec: number; confirmed?: boolean }) {
   replayClock.active = true;
   replayClock.has = false;
   replayClock.live = true;
   replayClock.sim = options.sim;
   replayClock.auto = true;
   replayClock.netMs = options.netMs;
+  replayClock.liftoffConfirmed = options.sim || Boolean(options.confirmed);
+  replayClock.frozen = false;
+  replayClock.liveAnchorMs = 0;
   replayClock.playing = true;
   replayClock.speed = 1;
   replayClock.duration = profile.durationSec;
-  replayClock.tSec = options.sim ? options.startSec : Math.min(profile.durationSec, (Date.now() - options.netMs) / 1000);
+  replayClock.tSec = options.sim
+    ? options.startSec
+    : options.confirmed
+      ? Math.min(profile.durationSec, (Date.now() - options.netMs) / 1000)
+      : Math.min(-0.05, (Date.now() - options.netMs) / 1000);
   emit(sampleReplay(profile, replayClock.tSec));
+}
+
+/** Live clock for a real launch: frozen on hold, held at T-0 until liftoff is confirmed, then anchored to liftoff. */
+export function liveClockTSec(durationSec: number, now = Date.now()): number {
+  if (replayClock.frozen) return replayClock.frozenTSec;
+  const anchor = replayClock.liveAnchorMs || replayClock.netMs;
+  const raw = (now - anchor) / 1000;
+  if (!replayClock.liftoffConfirmed) return Math.min(raw, -0.05);
+  return Math.min(durationSec, raw);
+}
+
+/** Called by the live HUD whenever the liftoff watch or launch status changes. */
+export function setLiveGate(state: { confirmed: boolean; frozen: boolean; frozenTSec: number; anchorMs: number }) {
+  replayClock.liftoffConfirmed = state.confirmed;
+  replayClock.frozen = state.frozen;
+  replayClock.frozenTSec = state.frozenTSec;
+  replayClock.liveAnchorMs = state.anchorMs;
 }
 
 /** Advance the live clock from the HUD when no 3D scene is driving it (reduced motion, GL fallback). */
 export function tickLiveFallback(profile: ReplayProfile, rate: number, dtSec: number) {
   if (!replayClock.active || !replayClock.live || Date.now() - replayClock.frameMs < 600) return;
-  if (!replayClock.sim) replayClock.tSec = Math.min(profile.durationSec, (Date.now() - replayClock.netMs) / 1000);
+  if (!replayClock.sim) replayClock.tSec = liveClockTSec(profile.durationSec);
   else if (replayClock.playing) replayClock.tSec = Math.min(profile.durationSec, replayClock.tSec + dtSec * rate);
   emit(sampleReplay(profile, replayClock.tSec));
 }

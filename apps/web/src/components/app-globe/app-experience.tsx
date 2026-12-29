@@ -1,6 +1,6 @@
 "use client";
 
-import { countdownParts, formatReplayClock, formatWhen, isUpcoming, pickLiveLaunch, missionShortName, pad2, replayCaption, replayProfileFor, tickerInfo, type LaunchSummary, t, uiLocale } from "@starglobe/data";
+import { countdownParts, formatReplayClock, formatWhen, inTerminalWindow, isUpcoming, pickLiveLaunch, missionShortName, pad2, replayCaption, replayProfileFor, tickerInfo, type LaunchSummary, t, uiLocale } from "@starglobe/data";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -214,20 +214,34 @@ export function AppQrBlock() {
   );
 }
 
+
+type StarbasePatch = { id: string; slug: string; net: string; netPrecision: string; status: LaunchSummary["status"]; webcastLive: boolean };
+/** Re-apply the freshest /api/starbase Starship status on top of any catalog response. */
+function applyStarbasePatch(list: LaunchSummary[], patch: StarbasePatch | null): LaunchSummary[] {
+  if (!patch) return list;
+  return list.map((item) =>
+    item.id === patch.id || item.slug === patch.slug
+      ? { ...item, net: patch.net, netPrecision: patch.netPrecision, status: patch.status, webcastLive: patch.webcastLive }
+      : item,
+  );
+}
+
 export function AppExperience({ launches: initial, world = [] }: { launches: LaunchSummary[]; flights?: FlightCard[]; world?: LaunchSummary[] }) {
   const [launches, setLaunches] = useState<LaunchSummary[]>(initial);
   const [liveWorld, setLiveWorld] = useState<LaunchSummary[]>(world);
+  const starbasePatch = useRef<StarbasePatch | null>(null);
   useEffect(() => {
     setLiveWorld(world);
   }, [world]);
   useEffect(() => {
     let alive = true;
     const sync = () => {
-      fetch("/api/starbase")
+      fetch("/api/starbase?live=1")
         .then((r) => (r.ok ? r.json() : null))
         .then((data: { launch?: { id: string; slug: string; net: string; netPrecision: string; status: LaunchSummary["status"]; webcastLive: boolean } | null } | null) => {
           const s = data?.launch;
           if (!alive || !s) return;
+          starbasePatch.current = s;
           const patch = (list: LaunchSummary[]) =>
             list.map((item) =>
               item.id === s.id || item.slug === s.slug
@@ -240,12 +254,19 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
         .catch(() => undefined);
     };
     sync();
-    const id = window.setInterval(sync, 120_000);
+    // Every 2 min normally; every 15 s inside the final window (T-20 min .. T+30 min) so holds show fast.
+    let ticks = 0;
+    const id = window.setInterval(() => {
+      ticks += 1;
+      const fast = launchesRef.current.some((launch) => inTerminalWindow(launch, Date.now()));
+      if (fast || ticks % 8 === 0) sync();
+    }, 15_000);
     return () => {
       alive = false;
       window.clearInterval(id);
     };
   }, []);
+  const launchesRef = useRef<LaunchSummary[]>([]);
   const [tab, setTab] = useState<TabId | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<LaunchSummary | null>(null);
@@ -264,7 +285,7 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
       .then((response) => response.json())
       .then((catalog: { launches?: LaunchSummary[] }) => {
         if (!cancelled && Array.isArray(catalog.launches) && catalog.launches.length) {
-          setLaunches(catalog.launches);
+          setLaunches(applyStarbasePatch(catalog.launches, starbasePatch.current));
           try {
             localStorage.setItem("starglobe:catalog:v1", JSON.stringify(catalog.launches));
           } catch {}
@@ -323,6 +344,16 @@ export function AppExperience({ launches: initial, world = [] }: { launches: Lau
     setTab(null);
     setLive({ launch, sim });
   };
+  launchesRef.current = launches;
+  // Keep the live launch in sync with fresh NET/status (holds, recycles, liftoff confirmation).
+  useEffect(() => {
+    if (!live || live.sim) return;
+    const fresh = launches.find((item) => item.id === live.launch.id) ?? liveWorld.find((item) => item.id === live.launch.id);
+    if (!fresh) return;
+    if (fresh.net !== live.launch.net || fresh.status?.abbrev !== live.launch.status?.abbrev || fresh.netPrecision !== live.launch.netPrecision) {
+      setLive({ launch: { ...live.launch, ...fresh }, sim: false });
+    }
+  }, [launches, liveWorld, live]);
   // Auto-enter Live Launch mode when the soonest precise-time launch reaches T-60 s (until dismissed).
   useEffect(() => {
     const check = () => {

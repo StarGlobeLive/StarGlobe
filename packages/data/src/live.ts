@@ -212,3 +212,90 @@ export function orbitalMissionProgress(tSec: number, totalSec = ORBITAL_MISSION_
   }
   return { orbitNumber, totalOrbits, phaseLabel: "RE-ENTRY & CATCH", nextEventLabel: "Pad 2 tower catch", nextEventInSec: Math.max(0, totalSec - clamped), progressPct };
 }
+
+// ---------- Liftoff confirmation (holds, recycles, late liftoff) ----------
+// Starship Flight 16 (21 Dec 2026) held at T-60 s for about four minutes, but the app kept counting on the
+// scheduled NET and played liftoff about three minutes early. The live clock now never crosses T-0 until the
+// launch status confirms liftoff.
+
+export type LiveGate = "counting" | "hold" | "awaiting" | "flying" | "scrubbed";
+
+/** Statuses that mean the rocket has left the pad. */
+const LIFTOFF_CONFIRMED = new Set(["In Flight", "Success", "Failure", "Partial Failure"]);
+/** Statuses that mean the attempt is off (scrub / no confirmed time). */
+const SCRUBBED = new Set(["TBC", "TBD"]);
+
+export function liftoffConfirmed(launch: Pick<LaunchSummary, "status">): boolean {
+  return LIFTOFF_CONFIRMED.has(launch.status?.abbrev ?? "");
+}
+
+/** What the live clock should do for a real launch right now. */
+export function liveGate(launch: Pick<LaunchSummary, "status" | "net" | "netPrecision">, now = Date.now()): LiveGate {
+  const abbrev = launch.status?.abbrev ?? "";
+  if (liftoffConfirmed(launch)) return "flying";
+  if (SCRUBBED.has(abbrev)) return "scrubbed";
+  if (abbrev === "Hold") return "hold";
+  return liveTSec(launch, now) >= 0 ? "awaiting" : "counting";
+}
+
+/** Per-launch memory the client keeps while watching a live launch. */
+export interface LiftoffWatch {
+  id: string;
+  /** Latest NET seen while liftoff was not yet confirmed. */
+  lastNetMs: number;
+  /** When the clock first reached T-0 (or a Hold was reported) without confirmation; null if never. */
+  heldSinceMs: number | null;
+  /** Set once, when liftoff is confirmed: the time the ascent timeline is anchored to. */
+  liftoffMs: number | null;
+}
+
+export function newLiftoffWatch(launch: Pick<LaunchSummary, "id" | "net">): LiftoffWatch {
+  return { id: launch.id, lastNetMs: Date.parse(launch.net), heldSinceMs: null, liftoffMs: null };
+}
+
+/** Awaiting shorter than this is treated as normal status-reporting lag, so the timeline stays on the NET. */
+export const CONFIRM_GRACE_MS = 45_000;
+
+/**
+ * Update the watch with the latest launch data. Returns the same object when nothing changed.
+ * Anchor rules once liftoff is confirmed:
+ * - NET moved later after a hold/awaiting period and that NET has passed -> anchor to the new NET (actual T-0).
+ * - No hold seen, or confirmation within CONFIRM_GRACE_MS -> anchor to the NET.
+ * - Otherwise (held, NET not corrected) -> anchor to the confirmation time, so the animation is never ahead of the real flight.
+ */
+export function updateLiftoffWatch(watch: LiftoffWatch, launch: Pick<LaunchSummary, "id" | "net" | "status" | "netPrecision">, now = Date.now()): LiftoffWatch {
+  if (watch.liftoffMs !== null) return watch;
+  const gate = liveGate(launch, now);
+  const netMs = Date.parse(launch.net);
+  if (gate === "flying") {
+    let liftoffMs: number;
+    const movedLater = Number.isFinite(netMs) && netMs > watch.lastNetMs + 20_000;
+    if (movedLater && netMs <= now + 5_000) liftoffMs = netMs;
+    else if (watch.heldSinceMs === null || now - watch.heldSinceMs <= CONFIRM_GRACE_MS) liftoffMs = Number.isFinite(netMs) ? Math.min(netMs, now) : now;
+    else liftoffMs = now;
+    return { ...watch, liftoffMs };
+  }
+  let heldSinceMs = watch.heldSinceMs;
+  if ((gate === "hold" || gate === "awaiting") && heldSinceMs === null) heldSinceMs = now;
+  // A recycle to a later time ends the awaiting state until the new NET arrives.
+  if (gate === "counting" && Number.isFinite(netMs) && netMs > now + 90_000) heldSinceMs = null;
+  const lastNetMs = gate === "counting" && Number.isFinite(netMs) ? netMs : watch.lastNetMs;
+  if (heldSinceMs === watch.heldSinceMs && lastNetMs === watch.lastNetMs) return watch;
+  return { ...watch, heldSinceMs, lastNetMs };
+}
+
+/** Seconds on the live clock, honouring holds: never runs past T-0 until liftoff is confirmed. */
+export function gatedLiveTSec(watch: LiftoffWatch, launch: Pick<LaunchSummary, "net" | "status" | "netPrecision">, now = Date.now()): number {
+  if (watch.liftoffMs !== null) return (now - watch.liftoffMs) / 1000;
+  const gate = liveGate(launch, now);
+  const raw = liveTSec(launch, now);
+  if (gate === "hold" && watch.heldSinceMs !== null) return Math.min(-0.05, (watch.heldSinceMs - Date.parse(launch.net)) / 1000);
+  if (gate === "awaiting" || gate === "hold" || gate === "scrubbed") return Math.min(raw, -0.05);
+  return raw;
+}
+
+/** True when the launch is inside the final window where clients should poll live status quickly. */
+export function inTerminalWindow(launch: Pick<LaunchSummary, "net">, now = Date.now(), beforeSec = 20 * 60, afterSec = 30 * 60): boolean {
+  const t = liveTSec(launch, now);
+  return Number.isFinite(t) && t >= -beforeSec && t <= afterSec;
+}

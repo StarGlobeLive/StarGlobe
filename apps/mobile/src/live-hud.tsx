@@ -6,10 +6,17 @@ import {
   missionShortName,
   simRate,
   replayProfileFor,
+  liveGate,
+  liftoffConfirmed,
+  liveTSec,
+  newLiftoffWatch,
+  updateLiftoffWatch,
+  type LiveGate,
+  type LiftoffWatch,
   type LaunchSummary, t as tx, uiLocale } from "@starglobe/data";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, Easing, Linking, PanResponder, Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { armLive, getReplaySnapshot, replayClock, stopReplay, subscribeReplay, tickLiveFallback, type ReplaySpeed } from "./globe/replay-clock";
+import { armLive, getReplaySnapshot, replayClock, setLiveGate, stopReplay, subscribeReplay, tickLiveFallback, type ReplaySpeed } from "./globe/replay-clock";
 import { C, Glass, Icon, tap } from "./ui";
 
 const MONO = Platform.OS === "ios" ? "Menlo" : "monospace";
@@ -49,10 +56,34 @@ export function LiveHud({
   closeRef.current = onClose;
 
   useEffect(() => {
-    armLive(profile, { sim, netMs: Date.parse(launch.net), startSec: SIM_START_SEC });
+    armLive(profile, { sim, netMs: Date.parse(launch.net), startSec: SIM_START_SEC, confirmed: liftoffConfirmed(launch) });
     return () => stopReplay();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [launch.id, sim]);
+
+  // Liftoff confirmation: follow holds, recycles and late liftoff instead of the scheduled clock.
+  const watchRef = useRef<LiftoffWatch>(newLiftoffWatch(launch));
+  const [gate, setGate] = useState<LiveGate>(sim ? "flying" : liveGate(launch));
+  useEffect(() => {
+    if (sim) return;
+    if (watchRef.current.id !== launch.id) watchRef.current = newLiftoffWatch(launch);
+    const apply = () => {
+      const now = Date.now();
+      const w = updateLiftoffWatch(watchRef.current, launch, now);
+      watchRef.current = w;
+      const g = w.liftoffMs !== null ? "flying" : liveGate(launch, now);
+      setGate((prev) => (prev === g ? prev : g));
+      const confirmed = w.liftoffMs !== null;
+      const frozen = !confirmed && (g === "hold" || g === "scrubbed");
+      const frozenTSec = g === "hold" && w.heldSinceMs !== null ? Math.min(-0.05, (w.heldSinceMs - Date.parse(launch.net)) / 1000) : Math.min(-0.05, liveTSec(launch, now));
+      setLiveGate({ confirmed, frozen, frozenTSec, anchorMs: w.liftoffMs ?? 0 });
+      if (!confirmed) replayClock.netMs = Date.parse(launch.net);
+    };
+    apply();
+    const id = setInterval(apply, 500);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [launch.id, launch.net, launch.status?.abbrev, sim]);
 
   // Keep the clock moving when the 3D scene is not running (reduced motion or the flat fallback globe).
   useEffect(() => {
@@ -91,6 +122,10 @@ export function LiveHud({
   const prev = useRef<number | null>(null);
   useEffect(() => {
     if (!snap.live) return;
+    if (!sim && !replayClock.liftoffConfirmed && t >= -0.1) {
+      prev.current = t;
+      return;
+    }
     const before = prev.current;
     prev.current = t;
     if (before === null || t <= before || t - before > 30) return;
@@ -144,7 +179,8 @@ export function LiveHud({
   const accent = profile.accent === "red" ? C.warm : C.cyan;
   const speeds: (ReplaySpeed | "auto")[] = ["auto", 1, 5, 15];
   const translateY = Animated.add(enter.interpolate({ inputRange: [0, 1], outputRange: [220, 0] }), drag);
-  const label = done ? "MISSION COMPLETE" : milestone?.label ?? "TERMINAL COUNT";
+  const holdLabel = !sim && gate === "hold" ? "HOLD" : !sim && gate === "awaiting" ? "AWAITING LIFTOFF CONFIRMATION" : !sim && gate === "scrubbed" ? "SCRUBBED · NO LIFTOFF" : null;
+  const label = holdLabel ?? (done ? "MISSION COMPLETE" : milestone?.label ?? "TERMINAL COUNT");
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
       <Animated.View pointerEvents="none" style={[s.tickerWrap, { top: top + 2, opacity: enter }]}>

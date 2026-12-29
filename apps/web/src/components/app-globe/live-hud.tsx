@@ -1,8 +1,8 @@
 "use client";
 
-import { SIM_START_SEC, formatLiveClock, liveMilestoneAt, liveMilestones, missionShortName, simRate, replayProfileFor, type LaunchSummary, t as tx, uiLocale } from "@starglobe/data";
+import { SIM_START_SEC, formatLiveClock, liveMilestoneAt, liveMilestones, missionShortName, simRate, replayProfileFor, liveGate, liftoffConfirmed, liveTSec, newLiftoffWatch, updateLiftoffWatch, type LiveGate, type LiftoffWatch, type LaunchSummary, t as tx, uiLocale } from "@starglobe/data";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { armLive, getReplaySnapshot, replayClock, stopReplay, subscribeReplay, tickLiveFallback, type ReplaySpeed } from "./replay-clock";
+import { armLive, getReplaySnapshot, replayClock, setLiveGate, stopReplay, subscribeReplay, tickLiveFallback, type ReplaySpeed } from "./replay-clock";
 
 /**
  * Live Launch mode HUD (web): the top ticker becomes a terminal-count / ascent clock, a bottom glass card carries
@@ -21,10 +21,34 @@ export function LiveHud({ launch, sim, onClose }: { launch: LaunchSummary; sim: 
   closeRef.current = onClose;
 
   useEffect(() => {
-    armLive(profile, { sim, netMs: Date.parse(launch.net), startSec: SIM_START_SEC });
+    armLive(profile, { sim, netMs: Date.parse(launch.net), startSec: SIM_START_SEC, confirmed: liftoffConfirmed(launch) });
     return () => stopReplay();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [launch.id, sim]);
+
+  // Liftoff confirmation: follow holds, recycles and late liftoff instead of the scheduled clock.
+  const watchRef = useRef<LiftoffWatch>(newLiftoffWatch(launch));
+  const [gate, setGate] = useState<LiveGate>(sim ? "flying" : liveGate(launch));
+  useEffect(() => {
+    if (sim) return;
+    if (watchRef.current.id !== launch.id) watchRef.current = newLiftoffWatch(launch);
+    const apply = () => {
+      const now = Date.now();
+      const w = updateLiftoffWatch(watchRef.current, launch, now);
+      watchRef.current = w;
+      const g = w.liftoffMs !== null ? "flying" : liveGate(launch, now);
+      setGate((prev) => (prev === g ? prev : g));
+      const confirmed = w.liftoffMs !== null;
+      const frozen = !confirmed && (g === "hold" || g === "scrubbed");
+      const frozenTSec = g === "hold" && w.heldSinceMs !== null ? Math.min(-0.05, (w.heldSinceMs - Date.parse(launch.net)) / 1000) : Math.min(-0.05, liveTSec(launch, now));
+      setLiveGate({ confirmed, frozen, frozenTSec, anchorMs: w.liftoffMs ?? 0 });
+      if (!confirmed) replayClock.netMs = Date.parse(launch.net);
+    };
+    apply();
+    const id = setInterval(apply, 500);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [launch.id, launch.net, launch.status?.abbrev, sim]);
 
   // Keep the clock moving when the 3D scene is not running (reduced motion or the flat fallback globe).
   useEffect(() => {
@@ -80,7 +104,8 @@ export function LiveHud({ launch, sim, onClose }: { launch: LaunchSummary; sim: 
   const pct = Math.min(100, Math.max(0, ((t - startSec) / (profile.durationSec - startSec)) * 100));
   const red = profile.accent === "red";
   const speeds: (ReplaySpeed | "auto")[] = ["auto", 1, 5, 15];
-  const label = done ? "MISSION COMPLETE" : milestone?.label ?? "TERMINAL COUNT";
+  const holdLabel = !sim && gate === "hold" ? "HOLD" : !sim && gate === "awaiting" ? "AWAITING LIFTOFF CONFIRMATION" : !sim && gate === "scrubbed" ? "SCRUBBED · NO LIFTOFF" : null;
+  const label = holdLabel ?? (done ? "MISSION COMPLETE" : milestone?.label ?? "TERMINAL COUNT");
   const glow = counting ? "0 0 14px rgba(255,40,70,0.9), 0 0 3px rgba(255,68,87,0.8)" : "0 0 14px rgba(126,240,255,0.85)";
   return (
     <>

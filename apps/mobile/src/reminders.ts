@@ -44,7 +44,10 @@ export function notificationsSupported() {
 
 export function canRemind(launch: LaunchSummary, now = Date.now()) {
   const abbrev = launch.status?.abbrev ?? "";
-  if (abbrev === "Hold" || abbrev === "TBD" || abbrev === "Failure" || abbrev === "Partial Failure") return false;
+  if (abbrev === "Hold" || abbrev === "TBD" || abbrev === "TBC" || abbrev === "Failure" || abbrev === "Partial Failure") return false;
+  // Past the NET without a liftoff confirmation (hold at T-1 min, late liftoff): don't schedule T-0 alerts on a guess.
+  const net = Date.parse(launch.net);
+  if (Number.isFinite(net) && net <= now && !["In Flight", "Success"].includes(abbrev)) return false;
   return preciseForAlerts(launch) && isUpcoming(launch, now);
 }
 

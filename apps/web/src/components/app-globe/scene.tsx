@@ -15,7 +15,7 @@ import {
   type LaunchSummary,
   type TrackPoint,
 } from "@starglobe/data";
-import { publishReplay, replayClock } from "./replay-clock";
+import { publishReplay, replayClock, liveClockTSec } from "./replay-clock";
 import { GeoLabels } from "./glyph-labels";
 import { baseScreen, getGlobePrefs, getOrbitPick, observerPoint, orbitScreen, type GlobeMode } from "./globe-prefs";
 import { moonDir, sunDir, updateSun } from "./sun";
@@ -1105,7 +1105,7 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
     const live = replayClock.live;
     replayClock.frameMs = Date.now();
     if (live && !replayClock.sim) {
-      replayClock.tSec = Math.min(profile.durationSec, (Date.now() - replayClock.netMs) / 1000);
+      replayClock.tSec = liveClockTSec(profile.durationSec);
       replayClock.playing = replayClock.tSec < profile.durationSec;
     } else if (replayClock.playing) {
       const rate = live && replayClock.auto ? simRate(replayClock.tSec, profile.durationSec) : replayClock.speed;

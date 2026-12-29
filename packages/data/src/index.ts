@@ -58,8 +58,15 @@ export {
   liveMilestoneAt,
   simRate,
   formatLiveClock,
+  liftoffConfirmed,
+  liveGate,
+  newLiftoffWatch,
+  updateLiftoffWatch,
+  gatedLiveTSec,
+  inTerminalWindow,
+  CONFIRM_GRACE_MS,
 } from "./live";
-export type { LiveMilestone, LiveMilestoneId, LivePhase, MissionControlState, OrbitalProgress } from "./live";
+export type { LiveMilestone, LiveMilestoneId, LivePhase, MissionControlState, OrbitalProgress, LiveGate, LiftoffWatch } from "./live";
 export { LAUNCH_BASES, BASE_REGIONS, basesByRegion, findBase } from "./launch-bases";
 export type { LaunchBase, BaseRegion, CadenceTier } from "./launch-bases";
 export { ORBIT_INFO, SKY_CITIES, DEFAULT_SKY_CITY, DEFAULT_SKY_PREFS, SKY_ALERT_STATUS, normalizeSkyPrefs, findSkyCity, skyLinks } from "./sky";
