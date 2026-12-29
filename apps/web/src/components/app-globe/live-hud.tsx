@@ -2,7 +2,7 @@
 
 import { SIM_START_SEC, formatLiveClock, liveMilestoneAt, liveMilestones, missionShortName, simRate, replayProfileFor, liveGate, liftoffConfirmed, liveTSec, newLiftoffWatch, updateLiftoffWatch, type LiveGate, type LiftoffWatch, type LaunchSummary, t as tx, uiLocale } from "@starglobe/data";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { armLive, getReplaySnapshot, replayClock, setLiveGate, stopReplay, subscribeReplay, tickLiveFallback, type ReplaySpeed } from "./replay-clock";
+import { armLive, autoCamera, getReplaySnapshot, replayClock, resumeAutoCamera, setAutoCameraEnabled, setLiveGate, stopReplay, subscribeReplay, tickLiveFallback, type ReplaySpeed } from "./replay-clock";
 
 /**
  * Live Launch mode HUD (web): the top ticker becomes a terminal-count / ascent clock, a bottom glass card carries
@@ -191,6 +191,18 @@ export function LiveHud({ launch, sim, onClose }: { launch: LaunchSummary; sim: 
             </button>
           </div>
         ) : null}
+        <div className="mt-1.5 flex">
+        <button
+          type="button"
+          onClick={() => {
+            if (autoCamera.enabled && !autoCamera.userTookOver) setAutoCameraEnabled(false);
+            else resumeAutoCamera();
+          }}
+          className={`rounded-full px-2.5 py-1 text-xs ${autoCamera.enabled && !autoCamera.userTookOver ? "bg-cyan text-ink" : "text-mist hover:text-white"}`}
+        >
+          Auto camera
+        </button>
+        </div>
         <p className="mt-1.5 text-[10px] text-mist/70">
           {sim ? tx("Demo flight · illustrative timeline") : tx("Synced to the scheduled T-0 · illustrative trajectory")} · {tx("Esc or tap the globe to exit")}
         </p>

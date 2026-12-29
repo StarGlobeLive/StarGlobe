@@ -15,7 +15,8 @@ import {
   type LaunchSummary,
   type TrackPoint,
 } from "@starglobe/data";
-import { publishReplay, replayClock, liveClockTSec } from "./replay-clock";
+import { publishReplay, replayClock, liveClockTSec, autoCamera } from "./replay-clock";
+import { STACK, buildBoosterOnly, buildShipOnly, buildStarshipStack, buildTower, plumeFragment, plumeVertex, type VehicleModel } from "./starship-model";
 import { GeoLabels } from "./glyph-labels";
 import { baseScreen, getGlobePrefs, getOrbitPick, observerPoint, orbitScreen, type GlobeMode } from "./globe-prefs";
 import { moonDir, sunDir, updateSun } from "./sun";
@@ -890,6 +891,67 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
   const milestones = useMemo(() => liveMilestones(profile), [profile]);
   const starship = profile.id.startsWith("starship");
   const parts = useRocketParts(starship);
+  const liteModel = useMemo(() => isLite(), []);
+  const vehicles = useMemo(() => {
+    if (!starship) return null;
+    const stackBooster = buildBoosterOnly(liteModel);
+    const stackShip = buildShipOnly(liteModel);
+    stackShip.group.position.y = STACK.shipBase;
+    const returning = buildBoosterOnly(liteModel);
+    const tower = buildTower(liteModel);
+    const plumeGeo = new THREE.CylinderGeometry(0.034, 0.012, 1, liteModel ? 10 : 18, 1, true);
+    plumeGeo.translate(0, -0.5, 0);
+    const makePlume = (vac: boolean) =>
+      new THREE.ShaderMaterial({
+        vertexShader: plumeVertex,
+        fragmentShader: plumeFragment,
+        uniforms: { uTime: { value: 0 }, uThrottle: { value: 1 }, uAlt: { value: 0 }, uVac: { value: vac ? 1 : 0 }, uHot: { value: new THREE.Color("#ff8a3a") } },
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+      });
+    const plumeMats = [makePlume(false), makePlume(true), makePlume(false)];
+    const cloudCount = liteModel ? 18 : 42;
+    const cloudGeo = new THREE.BufferGeometry();
+    cloudGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(cloudCount * 3), 3));
+    cloudGeo.setAttribute("aColor", new THREE.BufferAttribute(new Float32Array(cloudCount * 4), 4));
+    const cloudMat = new THREE.ShaderMaterial({
+      vertexShader: sparkVertex,
+      fragmentShader: sparkFragment,
+      uniforms: { uScale: { value: 14 } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    const cloud = new THREE.Points(cloudGeo, cloudMat);
+    cloud.frustumCulled = false;
+    cloud.visible = false;
+    const cloudDirs = new Float32Array(cloudCount * 3);
+    for (let i = 0; i < cloudCount; i += 1) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 0.35 + Math.random() * 0.65;
+      cloudDirs[i * 3] = Math.cos(a) * r;
+      cloudDirs[i * 3 + 1] = 0.05 + Math.random() * 0.25;
+      cloudDirs[i * 3 + 2] = Math.sin(a) * r;
+    }
+    return { stackBooster, stackShip, returning, tower, plumeGeo, plumeMats, cloud, cloudDirs, cloudCount };
+  }, [starship, liteModel]);
+  useEffect(() => () => {
+    if (!vehicles) return;
+    vehicles.stackBooster.dispose();
+    vehicles.stackShip.dispose();
+    vehicles.returning.dispose();
+    vehicles.tower.dispose();
+    vehicles.plumeGeo.dispose();
+    vehicles.plumeMats.forEach((m) => m.dispose());
+    vehicles.cloud.geometry.dispose();
+    (vehicles.cloud.material as THREE.Material).dispose();
+  }, [vehicles]);
+  const towerRoot = useRef<THREE.Group>(null);
+  const hotFlash = useRef<THREE.Mesh>(null);
   const ship = useRef<THREE.Group>(null);
   const lower = useRef<THREE.Group>(null);
   const lowerPlume = useRef<THREE.Group>(null);
@@ -1128,7 +1190,13 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
       ribbon.shadow.geometry.setDrawRange(0, count);
     }
     if (light.current) light.current.position.copy(sunDir).multiplyScalar(6);
-    const scale = 0.05 * Math.min(1.8, Math.max(0.85, camera.position.length() / 2.4));
+    const camAlt = camera.position.length() - 1;
+    const markerScale = 0.05 * Math.min(1.8, Math.max(0.85, camera.position.length() / 2.4));
+    // Starship shrinks toward the pad-model scale (×6 exaggeration) as the camera drops below ~160 km, so close-ups match the tower.
+    const padScale = (123 * PAD_EXAGGERATION) / 6371000;
+    const closeK = starship ? Math.min(1, Math.max(0, (camAlt - 0.004) / (0.025 - 0.004))) : 1;
+    const closeEase = closeK * closeK * (3 - 2 * closeK);
+    const scale = starship ? padScale + (markerScale - padScale) * closeEase : markerScale;
     flicker.current = 0.82 + Math.random() * 0.36;
     if (ship.current) {
       const pos = liftVec(shipPoint.lat, shipPoint.lon, sample.altKm);
@@ -1254,6 +1322,106 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
         }
       }
     }
+    if (vehicles) {
+      const altFrac = Math.min(1, Math.max(0, sample.altKm / 70));
+      const plumeScale = 1 + altFrac * 1.6;
+      vehicles.plumeMats.forEach((mat, i) => {
+        mat.uniforms.uTime!.value = now;
+        mat.uniforms.uAlt!.value = i === 1 ? Math.min(1, altFrac + 0.35) : altFrac;
+      });
+      if (lowerPlume.current?.visible) lowerPlume.current.scale.set(plumeScale, 0.9 + 0.25 * flicker.current + altFrac * 0.5, plumeScale);
+      if (upperPlume.current?.visible) upperPlume.current.scale.set(0.85 + altFrac * 1.3, 0.8 * flicker.current, 0.85 + altFrac * 1.3);
+      // Flaps work during re-entry, flip and landing; grid fins steer the booster on the way back.
+      const flapAngle = sample.reentry || sample.flip ? 0.45 + 0.18 * Math.sin(now * 1.7) : 0.05;
+      vehicles.stackShip.flaps.forEach((flap, i) => {
+        flap.rotation.z = (i % 2 === 0 ? 1 : -1) * flapAngle;
+      });
+      const finAngle = sample.separated ? 0.25 * Math.sin(now * 2.2) : 0;
+      vehicles.stackBooster.gridFins.forEach((fin) => {
+        fin.rotation.z = finAngle;
+      });
+      vehicles.returning.gridFins.forEach((fin) => {
+        fin.rotation.z = finAngle;
+      });
+      // Tower only when the camera is close and the flight is at the pad (terminal count, liftoff, catches).
+      const nearPad = t < 25 || (profile.boosterReturn === "catch" && Math.abs(t - profile.boosterEndSec) < 40) || t > profile.durationSec - 70;
+      const towerOn = camAlt < 0.03 && nearPad;
+      if (towerRoot.current) {
+        towerRoot.current.visible = towerOn;
+        towerRoot.current.scale.setScalar(scale);
+      }
+      // Steam and dust cloud at the pad from ignition to about T+22 s.
+      const cloudOn = t >= -3 && t < 22;
+      vehicles.cloud.visible = cloudOn;
+      if (cloudOn) {
+        const age = Math.max(0, t + 3) / 25;
+        const spread = scale * (0.25 + age * 1.8);
+        const pos = vehicles.cloud.geometry.getAttribute("position") as THREE.BufferAttribute;
+        const tint = vehicles.cloud.geometry.getAttribute("aColor") as THREE.BufferAttribute;
+        const base = geo.pad.position;
+        const up = base.clone().normalize();
+        const east = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), up);
+        if (east.lengthSq() < 1e-8) east.set(1, 0, 0);
+        east.normalize();
+        const north = new THREE.Vector3().crossVectors(up, east).normalize();
+        for (let i = 0; i < vehicles.cloudCount; i += 1) {
+          const dx = vehicles.cloudDirs[i * 3]!;
+          const dy = vehicles.cloudDirs[i * 3 + 1]!;
+          const dz = vehicles.cloudDirs[i * 3 + 2]!;
+          const px = base.x + (east.x * dx + north.x * dz) * spread + up.x * dy * spread * 0.6;
+          const py = base.y + (east.y * dx + north.y * dz) * spread + up.y * dy * spread * 0.6;
+          const pz = base.z + (east.z * dx + north.z * dz) * spread + up.z * dy * spread * 0.6;
+          pos.setXYZ(i, px, py, pz);
+          const fade = Math.max(0, 1 - age) * (0.55 + 0.25 * flicker.current);
+          tint.setXYZW(i, 0.92, 0.9, 0.86, fade);
+        }
+        pos.needsUpdate = true;
+        tint.needsUpdate = true;
+        (vehicles.cloud.material as THREE.ShaderMaterial).uniforms.uScale!.value = (lite ? 16 : 26) * dpr * Math.max(0.4, scale / 0.02);
+      }
+      if (hotFlash.current) {
+        const hs = profile.events.find((event) => event.id === "hot-staging");
+        const on = Boolean(hs && ship.current && t >= hs.tSec - 0.4 && t < hs.tSec + 2.2);
+        hotFlash.current.visible = on;
+        if (on && hs && ship.current) {
+          const k = Math.min(1, Math.max(0, (t - hs.tSec + 0.4) / 2.6));
+          hotFlash.current.position.copy(ship.current.position).addScaledVector(upTmp.copy(UP).applyQuaternion(ship.current.quaternion), STACK.shipBase * scale);
+          hotFlash.current.scale.setScalar(scale * (0.08 + 0.22 * k) * flicker.current);
+          (hotFlash.current.material as THREE.MeshBasicMaterial).opacity = (1 - k) * 0.9;
+        }
+      }
+      // Auto camera shots, unless the user has touched the globe.
+      if (autoCamera.gestureSeq !== autoCamera.seenGesture) {
+        autoCamera.userTookOver = true;
+        autoCamera.seenGesture = autoCamera.gestureSeq;
+      }
+      const confirmed = replayClock.sim || !replayClock.live || replayClock.liftoffConfirmed;
+      const flying = confirmed && t >= 0;
+      let shot = "pad";
+      if (flying && t < profile.separationSec - 6) shot = "chase";
+      else if (flying && t < profile.separationSec + 14) shot = "staging";
+      else if (flying && t < profile.boosterEndSec + 6) shot = t > profile.boosterEndSec - 45 ? "catch" : "boostback";
+      else if (flying && t < (profile.events.find((e) => e.id === "reentry")?.tSec ?? profile.durationSec - 160)) shot = "coast";
+      else if (flying) shot = "belly";
+      autoCamera.shot = shot;
+      const subject = (shot === "boostback" || shot === "catch") && booster.current?.visible ? booster.current.position : ship.current ? ship.current.position : geo.pad.position;
+      const up = subject.clone().normalize();
+      const east = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), up);
+      if (east.lengthSq() < 1e-8) east.set(1, 0, 0);
+      east.normalize();
+      const north = new THREE.Vector3().crossVectors(up, east).normalize();
+      const dist = shot === "coast" ? Math.max(scale * 7, 0.08) : shot === "pad" ? Math.max(scale * 2.4, 0.0032) : Math.max(scale * 3.1, 0.004);
+      const side = shot === "staging" || shot === "belly" ? north : east;
+      const camPos = subject.clone().addScaledVector(side, dist).addScaledVector(up, dist * (shot === "pad" ? 0.18 : 0.32));
+      if (shot === "chase") camPos.addScaledVector(travel, -dist * 0.55);
+      if (camPos.length() < MIN_DIST) camPos.setLength(MIN_DIST);
+      const look = subject.clone().addScaledVector(up, scale * (shot === "pad" ? 0.45 : 0.2));
+      autoCamera.px = camPos.x; autoCamera.py = camPos.y; autoCamera.pz = camPos.z;
+      autoCamera.tx = look.x; autoCamera.ty = look.y; autoCamera.tz = look.z;
+      autoCamera.active = replayClock.active && autoCamera.enabled && !autoCamera.userTookOver;
+    } else {
+      autoCamera.active = false;
+    }
     // Live-only effects: faster pad pulse in the terminal count, ignition flash and shockwave, celebration bursts.
     if (padPulse.current) {
       padPulse.current.visible = live && t < 4;
@@ -1378,24 +1546,62 @@ function MobileReplay({ launch }: { launch: LaunchSummary }) {
           <meshBasicMaterial color={slot === 0 ? "#ffd08a" : "#9ff3ff"} transparent opacity={0} side={THREE.DoubleSide} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
         </mesh>
       ))}
-      <group ref={ship}>
-        <group ref={lower}>
-          <mesh geometry={parts.body} material={parts.hull} position={[0, 0.31, 0]} scale={[1, 0.62, 1]} />
-          <mesh geometry={parts.fin} material={parts.dark} position={[0, 0.07, 0]} />
-          <mesh geometry={parts.fin} material={parts.dark} position={[0, 0.07, 0]} rotation={[0, Math.PI / 2, 0]} />
-          <Plume parts={parts} plumeRef={lowerPlume} width={starship ? 1.25 : 1} />
+      {vehicles ? (
+        <group ref={towerRoot} position={geo.pad.position} quaternion={geo.pad.quaternion} visible={false}>
+          <primitive object={vehicles.tower.group} position={[-0.2, 0, 0]} rotation={[Math.PI / 2, 0, 0]} />
         </group>
-        <mesh geometry={parts.body} material={parts.dark} position={[0, 0.655, 0]} scale={[1.03, 0.07, 1.03]} />
-        <mesh geometry={parts.body} material={parts.hull} position={[0, 0.79, 0]} scale={[1, 0.2, 1]} />
-        <mesh geometry={parts.nose} material={parts.hull} position={[0, 0.96, 0]} scale={[1, 0.14, 1]} />
-        <Plume parts={parts} plumeRef={upperPlume} y={0.62} />
+      ) : null}
+      {vehicles ? <primitive object={vehicles.cloud} /> : null}
+      <mesh ref={hotFlash} visible={false}>
+        <sphereGeometry args={[1, 12, 10]} />
+        <meshBasicMaterial color="#ffd2a0" transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </mesh>
+      <group ref={ship}>
+        {vehicles ? (
+          <>
+            <group ref={lower}>
+              <primitive object={vehicles.stackBooster.group} />
+              <group ref={lowerPlume} visible={false}>
+                <mesh geometry={vehicles.plumeGeo} material={vehicles.plumeMats[0]} scale={[1, 0.42, 1]} />
+              </group>
+            </group>
+            <primitive object={vehicles.stackShip.group} />
+            <group ref={upperPlume} position={[0, STACK.shipBase, 0]} visible={false}>
+              <mesh geometry={vehicles.plumeGeo} material={vehicles.plumeMats[1]} scale={[0.8, 0.3, 0.8]} />
+            </group>
+          </>
+        ) : (
+          <>
+            <group ref={lower}>
+              <mesh geometry={parts.body} material={parts.hull} position={[0, 0.31, 0]} scale={[1, 0.62, 1]} />
+              <mesh geometry={parts.fin} material={parts.dark} position={[0, 0.07, 0]} />
+              <mesh geometry={parts.fin} material={parts.dark} position={[0, 0.07, 0]} rotation={[0, Math.PI / 2, 0]} />
+              <Plume parts={parts} plumeRef={lowerPlume} width={1} />
+            </group>
+            <mesh geometry={parts.body} material={parts.dark} position={[0, 0.655, 0]} scale={[1.03, 0.07, 1.03]} />
+            <mesh geometry={parts.body} material={parts.hull} position={[0, 0.79, 0]} scale={[1, 0.2, 1]} />
+            <mesh geometry={parts.nose} material={parts.hull} position={[0, 0.96, 0]} scale={[1, 0.14, 1]} />
+            <Plume parts={parts} plumeRef={upperPlume} y={0.62} />
+          </>
+        )}
       </group>
       <group ref={booster} visible={false}>
-        <mesh geometry={parts.body} material={parts.hull} position={[0, 0.31, 0]} scale={[1, 0.62, 1]} />
-        <mesh geometry={parts.body} material={parts.dark} position={[0, 0.65, 0]} scale={[1.03, 0.06, 1.03]} />
-        <mesh geometry={parts.fin} material={parts.dark} position={[0, 0.07, 0]} />
-        <mesh geometry={parts.fin} material={parts.dark} position={[0, 0.07, 0]} rotation={[0, Math.PI / 2, 0]} />
-        <Plume parts={parts} plumeRef={boosterPlume} width={0.9} />
+        {vehicles ? (
+          <>
+            <primitive object={vehicles.returning.group} />
+            <group ref={boosterPlume} visible={false}>
+              <mesh geometry={vehicles.plumeGeo} material={vehicles.plumeMats[2]} scale={[0.8, 0.32, 0.8]} />
+            </group>
+          </>
+        ) : (
+          <>
+            <mesh geometry={parts.body} material={parts.hull} position={[0, 0.31, 0]} scale={[1, 0.62, 1]} />
+            <mesh geometry={parts.body} material={parts.dark} position={[0, 0.65, 0]} scale={[1.03, 0.06, 1.03]} />
+            <mesh geometry={parts.fin} material={parts.dark} position={[0, 0.07, 0]} />
+            <mesh geometry={parts.fin} material={parts.dark} position={[0, 0.07, 0]} rotation={[0, Math.PI / 2, 0]} />
+            <Plume parts={parts} plumeRef={boosterPlume} width={0.9} />
+          </>
+        )}
       </group>
     </group>
   );
@@ -1637,6 +1843,25 @@ function Rig({
     }
     const zoom = dist / base;
     lineUniform.value = Math.max(0, Math.min(1, (1 - zoom) / 0.6));
+    // Auto camera: ease toward the shot chosen by the replay, unless the user took over.
+    if (autoCamera.gestureSeq !== autoCamera.seenGesture) {
+      autoCamera.userTookOver = true;
+      autoCamera.seenGesture = autoCamera.gestureSeq;
+    }
+    const autoOn = autoCamera.active && autoCamera.enabled && !autoCamera.userTookOver && replayClock.active;
+    if (autoOn) {
+      const k = reduce ? 1 : 1 - Math.pow(0.02, Math.min(delta, 0.05));
+      camera.position.lerp(rigTmp.dir.set(autoCamera.px, autoCamera.py, autoCamera.pz), k);
+      if (camera.position.length() < MIN_DIST) camera.position.setLength(MIN_DIST);
+      camera.up.set(0, 1, 0);
+      camera.lookAt(autoCamera.tx, autoCamera.ty, autoCamera.tz);
+      state.lastTouch = now;
+      const autoNear = Math.max(0.00002, Math.min(0.05, (camera.position.length() - 1) * 0.3));
+      if (Math.abs(cam.near - autoNear) > autoNear * 0.05) {
+        cam.near = autoNear;
+        cam.updateProjectionMatrix();
+      }
+    }
   });
   return null;
 }

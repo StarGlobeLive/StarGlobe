@@ -15,7 +15,7 @@ import { FirstOpenHint, LaunchExtrasWeb, SolarBodyCard } from "./drop2-ui";
 import { BaseCard } from "./base-card";
 import { getGlobePrefs, getOrbitPick, setOrbitPick, setSelectedBase, subscribeGlobePrefs, subscribeOrbitPick } from "./globe-prefs";
 import { OrbitCard } from "./sky-card";
-import { armReplay, getReplaySnapshot, replayClock, seekReplay, stopReplay, subscribeReplay, type ReplaySpeed } from "./replay-clock";
+import { armReplay, autoCamera, getReplaySnapshot, replayClock, resumeAutoCamera, seekReplay, setAutoCameraEnabled, stopReplay, subscribeReplay, type ReplaySpeed } from "./replay-clock";
 
 export const EXPO_GO_URL = "exp://u.expo.dev/3d7693d6-a2a0-4796-9047-4fdeef7be566/group/14eca8c3-f484-4e60-a8d0-4b4c124fb0ff";
 
@@ -173,6 +173,17 @@ function PreviewHud({ launch, onClose }: { launch: LaunchSummary; onClose: () =>
             {speed}x
           </button>
         ))}
+
+        <button
+          type="button"
+          onClick={() => {
+            if (autoCamera.enabled && !autoCamera.userTookOver) setAutoCameraEnabled(false);
+            else resumeAutoCamera();
+          }}
+          className={`rounded-full px-2.5 py-1 text-xs ${autoCamera.enabled && !autoCamera.userTookOver ? "bg-cyan text-ink" : "text-mist hover:text-white"}`}
+        >
+          Auto camera
+        </button>
         <span className="ml-auto text-[10px] text-mist/70">{caption === "Replay" ? "Illustrative, approximate" : "Planned path, approximate"}</span>
       </div>
     </div>

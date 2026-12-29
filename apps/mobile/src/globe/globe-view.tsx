@@ -1,3 +1,4 @@
+import { noteUserGesture } from "./replay-clock";
 import { Canvas } from "@react-three/fiber";
 import { type LaunchSummary, t as tx } from "@starglobe/data";
 import { Component, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -120,6 +121,7 @@ export function GlobeView({
     const step = state.dist > state.baseDist * 1.12 ? Math.pow(factor, 2.2) : factor;
     state.dist = Math.max(MIN_DIST, Math.min(state.maxDist ?? state.baseDist * 1.12, 1 + (state.dist - 1) * step));
     state.lastTouch = Date.now();
+    noteUserGesture();
   };
   const tileCredit = useSyncExternalStore(subscribeTileCredit, getTileCredit, getTileCredit);
   const solarFar = useSyncExternalStore(subscribeSolar, getSolarFar, getSolarFar);
@@ -159,6 +161,7 @@ export function GlobeView({
       gesture.current = g;
       spin.current.dragging = g.n > 0;
       spin.current.lastTouch = Date.now();
+    noteUserGesture();
     };
     const move = (event: GestureResponderEvent) => {
       const g = read(event);
@@ -171,6 +174,7 @@ export function GlobeView({
       }
       state.dragging = true;
       state.lastTouch = Date.now();
+    noteUserGesture();
       // Radians of globe rotation per screen pixel at the front surface; the globe follows the fingers.
       const perPx = (2 * Math.max(0.001, Math.min(2.6, state.dist - 1)) * Math.tan((camFov.value / 2) * (Math.PI / 180))) / Math.max(1, height);
       const dYaw = -(g.x - prev.x) * perPx;
@@ -202,6 +206,7 @@ export function GlobeView({
       }
       spin.current.dragging = g.n > 0;
       spin.current.lastTouch = Date.now();
+    noteUserGesture();
     };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,

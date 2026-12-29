@@ -1,5 +1,6 @@
 "use client";
 
+import { noteUserGesture } from "./replay-clock";
 import { t as tx } from "@starglobe/data";
 import { Canvas } from "@react-three/fiber";
 import type { LaunchSummary } from "@starglobe/data";
@@ -80,6 +81,7 @@ export default function GlobeStage({
     const step = spin.current.dist > spin.current.baseDist * 1.12 ? Math.pow(factor, 2.2) : factor;
     spin.current.dist = clampDist(1 + (spin.current.dist - 1) * step);
     spin.current.lastTouch = Date.now();
+    noteUserGesture();
   };
 
   const onDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -91,6 +93,7 @@ export default function GlobeStage({
     else tapInfo.current.multi = true;
     spin.current.dragging = true;
     spin.current.lastTouch = Date.now();
+    noteUserGesture();
     spin.current.vYaw = 0;
     spin.current.vPitch = 0;
   };
@@ -159,6 +162,7 @@ export default function GlobeStage({
     lastMoveAt.current = 0;
     spin.current.dragging = pointers.current.size > 0;
     spin.current.lastTouch = Date.now();
+    noteUserGesture();
   };
   const onWheel = (event: WheelEvent<HTMLDivElement>) => {
     zoomBy(Math.exp(event.deltaY * 0.0015));

@@ -1,7 +1,7 @@
 import { formatReplayClock, replayCaption, replayProfileFor, missionShortName, type LaunchSummary, t, uiLocale } from "@starglobe/data";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
-import { armReplay, getReplaySnapshot, replayClock, seekReplay, stopReplay, subscribeReplay, type ReplaySpeed } from "./globe/replay-clock";
+import { armReplay, autoCamera, getReplaySnapshot, replayClock, resumeAutoCamera, seekReplay, setAutoCameraEnabled, stopReplay, subscribeReplay, type ReplaySpeed } from "./globe/replay-clock";
 import { C, Glass, Icon, tap } from "./ui";
 
 /**
@@ -11,6 +11,7 @@ import { C, Glass, Icon, tap } from "./ui";
 export function PreviewSheet({ launch, bottom, reduce, onClose }: { launch: LaunchSummary; bottom: number; reduce: boolean; onClose: () => void }) {
   const profile = replayProfileFor(launch);
   const snap = useSyncExternalStore(subscribeReplay, getReplaySnapshot, getReplaySnapshot);
+  const [, setCamTick] = useState(0);
   const red = profile.accent === "red";
   const accent = red ? C.warm : C.cyan;
   const caption = replayCaption(launch);
@@ -107,6 +108,20 @@ export function PreviewSheet({ launch, bottom, reduce, onClose }: { launch: Laun
                   <Text style={[s.speedText, snap.speed === speed && { color: "#fff", fontWeight: "700" }]}>{speed}x</Text>
                 </Pressable>
               ))}
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Auto camera"
+                onPress={() => {
+                  tap("select");
+                  if (autoCamera.enabled && !autoCamera.userTookOver) setAutoCameraEnabled(false);
+                  else resumeAutoCamera();
+                  setCamTick((n) => n + 1);
+                }}
+                style={[s.speed, autoCamera.enabled && !autoCamera.userTookOver && { backgroundColor: "rgba(126,240,255,0.28)" }]}
+              >
+                <Text style={s.speedText}>Auto camera</Text>
+              </Pressable>
             </View>
           </>
         )}

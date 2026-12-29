@@ -16,7 +16,7 @@ import {
   type LaunchSummary, t as tx, uiLocale } from "@starglobe/data";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, Easing, Linking, PanResponder, Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { armLive, getReplaySnapshot, replayClock, setLiveGate, stopReplay, subscribeReplay, tickLiveFallback, type ReplaySpeed } from "./globe/replay-clock";
+import { armLive, autoCamera, getReplaySnapshot, replayClock, resumeAutoCamera, setAutoCameraEnabled, setLiveGate, stopReplay, subscribeReplay, tickLiveFallback, type ReplaySpeed } from "./globe/replay-clock";
 import { C, Glass, Icon, tap } from "./ui";
 
 const MONO = Platform.OS === "ios" ? "Menlo" : "monospace";
@@ -43,6 +43,7 @@ export function LiveHud({
   const profile = useMemo(() => replayProfileFor(launch), [launch]);
   const marks = useMemo(() => liveMilestones(profile), [profile]);
   const snap = useSyncExternalStore(subscribeReplay, getReplaySnapshot, getReplaySnapshot);
+  const [, setCamTick] = useState(0);
   const t = snap.live ? snap.tSec : sim ? SIM_START_SEC : -60;
   const milestone = liveMilestoneAt(profile, t);
   const [webcast, setWebcast] = useState<string | null>(null);
@@ -278,6 +279,21 @@ export function LiveHud({
               </Pressable>
             </View>
           ) : null}
+          <View style={s.controls}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Auto camera"
+                onPress={() => {
+                  tap("select");
+                  if (autoCamera.enabled && !autoCamera.userTookOver) setAutoCameraEnabled(false);
+                  else resumeAutoCamera();
+                  setCamTick((n) => n + 1);
+                }}
+                style={[s.speed, autoCamera.enabled && !autoCamera.userTookOver && { backgroundColor: "rgba(126,240,255,0.28)" }]}
+              >
+                <Text style={s.speedText}>Auto camera</Text>
+              </Pressable>
+          </View>
           <Text style={s.fine}>
             {sim ? tx("Demo flight · illustrative timeline") : tx("Synced to the scheduled T-0 · illustrative trajectory")} · {tx("swipe down or tap the globe to exit")}
           </Text>

@@ -105,6 +105,7 @@ export function armReplay(profile: ReplayProfile, playing: boolean) {
   replayClock.sim = false;
   replayClock.auto = true;
   replayClock.active = true;
+  resumeAutoCamera();
   replayClock.has = false;
   replayClock.playing = playing;
   replayClock.tSec = 0;
@@ -118,6 +119,7 @@ export function armLive(profile: ReplayProfile, options: { sim: boolean; netMs: 
   replayClock.active = true;
   replayClock.has = false;
   replayClock.live = true;
+  resumeAutoCamera();
   replayClock.sim = options.sim;
   replayClock.auto = true;
   replayClock.netMs = options.netMs;
@@ -168,4 +170,34 @@ export function stopReplay() {
   replayClock.has = false;
   replayClock.playing = false;
   replayClock.tSec = 0;
+}
+
+/** Auto camera for replays and Live mode. The scene writes the desired pose; the rig applies it unless the user took over. */
+export const autoCamera = {
+  enabled: true,
+  userTookOver: false,
+  active: false,
+  gestureSeq: 0,
+  seenGesture: 0,
+  px: 0, py: 0, pz: 0,
+  tx: 0, ty: 0, tz: 0,
+  shot: "",
+};
+
+export function noteUserGesture() {
+  autoCamera.gestureSeq += 1;
+}
+
+export function resumeAutoCamera() {
+  autoCamera.enabled = true;
+  autoCamera.userTookOver = false;
+  autoCamera.seenGesture = autoCamera.gestureSeq;
+}
+
+export function setAutoCameraEnabled(on: boolean) {
+  autoCamera.enabled = on;
+  if (on) {
+    autoCamera.userTookOver = false;
+    autoCamera.seenGesture = autoCamera.gestureSeq;
+  }
 }
